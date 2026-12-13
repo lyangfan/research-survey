@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.parse
 
+from common import dedup_key
 from common import (DOI_RE, clean_title, get_json, http_get, log, log_query, norm_arxiv, norm_doi, today,
                     write_jsonl)
 
@@ -262,9 +263,8 @@ def snowball(seeds, kind, vias, mode, max_n, log_path, out):
                 got_any = True
                 for r in rows:
                     r["doi"] = norm_doi(r.get("doi"))
-                    key = ("doi:" + r["doi"]) if r.get("doi") else ("pmid:" + str(r["pmid"])) if r.get("pmid") else \
-                        ("t:" + re.sub(r"[^0-9a-z]", "", (r.get("title") or "").lower())[:120])
-                    if key in ("t:",):
+                    key = dedup_key(r)
+                    if key == "title:":
                         continue
                     m = acc.setdefault(key, dict(r, seeds=[], found_via=[f"snowball:{kind}"]))
                     if s not in m["seeds"]:
@@ -406,6 +406,11 @@ if __name__ == "__main__":
     write_jsonl(a.out, rows)
     log(f"[snowball] {a.cmd}: {len(rows)} unique records from {len(items)} seeds/items"
         + (f" (min-seeds {a.min_seeds})" if a.min_seeds > 1 else ""))
+    if ok and a.cmd in ("refs", "cites"):
+        reached = {s for r in rows for s in r.get("seeds", [])}
+        if a.min_seeds == 1 and set(items) - reached:
+            log("[snowball] partial coverage: at least one seed had no usable records")
+            sys.exit(2)
     if not ok:
         log("[snowball] WARNING: nothing could be fetched (sources unavailable or seeds not indexed)")
         sys.exit(2)

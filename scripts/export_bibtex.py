@@ -87,16 +87,28 @@ def ris_name(a):
     return ", ".join([a["last"]] + ([a["first"]] if a["first"] else []) + ([a["suffix"]] if a["suffix"] else []))
 
 
+def citation_date(w):
+    """Use the cited edition. A first posting date is not a publication date."""
+    if kind(w) in ("journal", "conference"):
+        online = w.get("published_online") or w.get("date_online") or w.get("published_date") or ""
+        year = str(w.get("publication_year") or "")
+        if year or online:
+            return online if online.startswith(year) else year
+        if w.get("preprint_date") or w.get("preprint_doi") or w.get("arxiv") or w.get("first_public_date"):
+            return ""
+    return w.get("date") or w.get("first_public_date") or ""
+
+
 def key_for(w, used):
     au = next((a["raw"] for a in author_list(w) if a["kind"] != "etal"), "")
     last = ascii_slug(author_surname(au)) or ascii_slug((w.get("inst") or "").split("/")[0])[:12] or "anon"
-    yr = (w.get("date") or "")[:4]
+    yr = citation_date(w)[:4] or "nd"
     first = next((ascii_slug(t) for t in re.split(r"\s+", w.get("title") or w.get("name") or "") if len(ascii_slug(t)) > 3), "work")
     k = f"{last.lower()}{yr}{first.lower()}"
     base, i = k, 1
     while k in used:
         i += 1
-        k = f"{base}{chr(96 + i)}"
+        k = f"{base}{chr(96 + i) if i <= 26 else i}"
     used.add(k)
     return k
 
@@ -106,14 +118,14 @@ def to_bib(w, key):
     title = w.get("title") or w.get("name")
     ax = norm_arxiv(w.get("arxiv") or w.get("url"))
     doi = norm_doi(w.get("doi") or (w.get("url") if "doi.org" in (w.get("url") or "") else ""))
-    f = {"title": "{" + bib_escape(title) + "}", "year": (w.get("date") or "")[:4]}
+    f = {"title": "{" + bib_escape(title) + "}", "year": citation_date(w)[:4]}
     aus = author_list(w)
     if aus:
         f["author"] = " and ".join(bib_name(a) for a in aus)
     elif w.get("inst"):
         f["author"] = "{" + bib_escape(w["inst"]) + "}"
-    if len(w.get("date") or "") >= 7:
-        f["month"] = str(int(w["date"][5:7]))
+    if len(citation_date(w)) >= 7:
+        f["month"] = str(int(citation_date(w)[5:7]))
     venue = w.get("venue") or re.sub(r"（.*?）|\(.*?\)", "", w.get("status") or "").strip()
     if kd == "journal":
         typ = "article"
@@ -132,6 +144,8 @@ def to_bib(w, key):
             f["publisher"] = bib_escape(srv)
         else:
             f["howpublished"] = "\\url{" + (w.get("url") or "") + "}"
+    if w.get("issue"):
+        f["number"] = str(w["issue"])
     for k in ("volume", "pages", "number"):
         if w.get(k):
             f[k] = str(w[k])
@@ -162,8 +176,9 @@ def to_ris(w):
         lines.append(f"AU  - {ris_name(a)}")
     if not aus and w.get("inst"):
         lines.append(f"AU  - {w['inst']}")
-    d = w.get("date") or ""
-    lines.append(f"PY  - {d[:4]}")
+    d = citation_date(w)
+    if d:
+        lines.append(f"PY  - {d[:4]}")
     if len(d) >= 7:
         lines.append(f"DA  - {d.replace('-', '/')}")
     venue = w.get("venue") or ""
@@ -174,7 +189,7 @@ def to_ris(w):
     elif kd == "preprint":
         srv = preprint_server(w.get("doi"), venue or w.get("status") or "", w.get("url") or "") or venue or "arXiv"
         lines.append("PB  - " + srv)
-    for k, tag in (("volume", "VL"), ("pages", "SP")):
+    for k, tag in (("volume", "VL"), ("issue", "IS"), ("pages", "SP")):
         if w.get(k):
             lines.append(f"{tag}  - {w[k]}")
     doi = norm_doi(w.get("doi"))
@@ -202,6 +217,8 @@ if __name__ == "__main__":
     works = json.load(open(os.path.join(a.data_dir, "works.json"), encoding="utf-8"))
     used, bib, ris, ids = set(), [], [], []
     for w in sorted(works, key=lambda x: x.get("date", "")):
+        if not citation_date(w):
+            print("[warn] Missing citation year, omitted: " + str(w.get("title") or w.get("name")))
         bib.append(to_bib(w, key_for(w, used)))
         ris.append(to_ris(w))
         doi, ax = norm_doi(w.get("doi")), norm_arxiv(w.get("arxiv") or w.get("url"))

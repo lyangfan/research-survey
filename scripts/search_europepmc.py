@@ -115,7 +115,8 @@ def norm(r):
     if printd and printd.endswith("-00"):
         printd = printd[:7].rstrip("-0") if printd[5:7] == "00" else printd[:7]
     return dict(
-        source="europepmc", epmc_src=src, epmc_id=r.get("id"), title=clean_title(r.get("title")),
+        source="europepmc", review_alerts=[{"type": name} for name in ((r.get("pubTypeList") or {}).get("pubType") or [])
+            if re.search("retract|erratum|concern|correct", name, re.I)], epmc_src=src, epmc_id=r.get("id"), title=clean_title(r.get("title")),
         authors=[a for a in authors if a], date=_first_date(epub, first, printd), date_first=first,
         date_epub=epub, date_print=printd, venue=venue or ("preprint" if is_pre else ""),
         volume=ji.get("volume", ""), issue=ji.get("issue", ""), pages=r.get("pageInfo", ""),

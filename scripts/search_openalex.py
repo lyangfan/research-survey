@@ -104,7 +104,8 @@ def norm(w):
         if "arxiv.org/abs/" in u:
             arxiv = u.split("abs/")[-1].split("v")[0]
     return dict(
-        source="openalex", openalex=w.get("id"), title=w.get("title"),
+        source="openalex", openalex=w.get("id"),
+        review_alerts=[{"type": "retraction_flag"}] if w.get("is_retracted") else [], title=w.get("title"),
         authors=[a.get("author", {}).get("display_name") for a in w.get("authorships") or []],
         institutions=sorted({i.get("display_name") for a in w.get("authorships") or [] for i in a.get("institutions") or [] if i.get("display_name")}),
         countries=sorted({c for a in w.get("authorships") or [] for c in a.get("countries") or []}),

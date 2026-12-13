@@ -76,6 +76,7 @@ def norm(m):
         authors=[(" ".join(filter(None, [a.get("given"), a.get("family")])) or a.get("name", "")) for a in m.get("author") or []],
         date=_date(m), date_online=_dp(m, "published-online") or _dp(m, "posted"), date_print=_dp(m, "published-print"),
         venue=(m.get("container-title") or [""])[0] or (inst[0] if is_pre and inst else ""), type=m.get("type"),
+        review_alerts=[{"type": x.get("type"), "doi": x.get("DOI")} for x in m.get("update-to") or []],
         publisher=m.get("publisher"), doi=doi, url=m.get("URL"),
         volume=m.get("volume", ""), issue=m.get("issue", ""), pages=m.get("page", ""),
         relation=list((m.get("relation") or {}).keys()),  # e.g. is-preprint-of / has-preprint

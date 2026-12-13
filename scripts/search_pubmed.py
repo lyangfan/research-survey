@@ -32,7 +32,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from common import clean_title, get_json, http_get, log, log_query, today, write_jsonl
+from common import norm_arxiv, norm_doi, clean_title, get_json, http_get, log, log_query, today, write_jsonl
 from countries import guess_country
 
 BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
@@ -107,7 +107,8 @@ def esummary(ids):
             authors = [a["name"] for a in r.get("authors", []) if a.get("name")]
             sort_d = (r.get("sortpubdate") or "")[:10].replace("/", "-")
             ep, pp = _ymd(r.get("epubdate")), _ymd(r.get("pubdate"))
-            rows[pid] = dict(source="pubmed", pmid=pid, title=clean_title(r.get("title")), authors=authors,
+            arxiv = norm_arxiv(aid.get("pii")) if (r.get("source") or "").lower() == "arxiv" else ""
+            rows[pid] = dict(source="pubmed", arxiv=arxiv, pmid=pid, title=clean_title(r.get("title")), authors=authors,
                              date=_first_date(ep, pp, sort_d), date_print=pp, date_epub=ep,
                              venue=r.get("fulljournalname"), venue_abbr=r.get("source"),
                              volume=r.get("volume", ""), issue=r.get("issue", ""), pages=r.get("pages", ""),
@@ -153,7 +154,12 @@ def efetch(ids):
                 epub = "-".join(x.zfill(2) if j else x for j, x in enumerate([y, m, d]) if x)
             mesh = [m.findtext("DescriptorName", default="") for m in art.findall(".//MeshHeadingList/MeshHeading")]
             corp = [c.text for c in a.findall("./AuthorList/Author/CollectiveName") if c.text]
-            out[pid] = dict(abstract=abst, affiliation=first_aff, affiliations=sorted({y for x in affs for y in x})[:30],
+            alerts = [dict(type=x.get("RefType"), pmid=x.findtext("PMID"))
+                      for x in art.findall(".//CommentsCorrections")
+                      if re.search(r"retract|erratum|concern|correct", x.get("RefType", ""), re.I)]
+            updates = [dict(pmid=x.findtext("PMID"), doi=norm_doi(x.findtext("RefSource")))
+                       for x in art.findall(".//CommentsCorrections[@RefType='UpdateIn']")]
+            out[pid] = dict(review_alerts=alerts, updates=updates, abstract=abst, affiliation=first_aff, affiliations=sorted({y for x in affs for y in x})[:30],
                             date_epub=epub, mesh=[m for m in mesh if m], corporate_authors=corp)
     return out
 
@@ -174,6 +180,12 @@ def search(term, d_from=None, d_to=None, max_n=100, sort="relevance", abstracts=
         if x:
             r["abstract"], r["affiliation"], r["mesh"] = x["abstract"], x["affiliation"], x["mesh"]
             r["affiliations"] = x["affiliations"]
+            r["review_alerts"] = x["review_alerts"]
+            if len(x["updates"]) == 1 and "Preprint" in r["types"]:
+                r["published_pmid"] = x["updates"][0]["pmid"]
+                r["published"] = x["updates"][0]["doi"]
+                r["is_preprint"] = True
+                r["date_note"] = "Index date may refer to a later version. Check the v1 posting date."
             if x["date_epub"]:
                 r["date_epub"] = x["date_epub"]
                 r["date"] = _first_date(x["date_epub"], r["date"])

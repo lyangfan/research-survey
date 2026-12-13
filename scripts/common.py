@@ -4,6 +4,8 @@
 Only the Python standard library is used so the fetch helpers run anywhere.
 """
 import json
+import hashlib
+from pathlib import Path
 import os
 import re
 import sys
@@ -39,11 +41,19 @@ def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40,
     """
     if params:
         url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
+    endpoint = url.split("?")[0][:90]
     h = {"User-Agent": UA, "Accept": "*/*"}
     if headers:
         h.update(headers)
     if deadline is None and os.environ.get("SURVEY_HTTP_DEADLINE"):
         deadline = float(os.environ["SURVEY_HTTP_DEADLINE"])
+    # Private, per-query page cache. A failed run can resume without re-fetching earlier pages.
+    cache_dir = os.environ.get("SURVEY_PAGE_CACHE")
+    cache = None
+    if cache_dir and not data and "Authorization" not in h:
+        cache = Path(cache_dir) / (hashlib.sha256(url.encode()).hexdigest() + ".page")
+        if cache.is_file():
+            return cache.read_text(encoding="utf-8")
     t0 = time.time()
     last = None
 
@@ -61,8 +71,19 @@ def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40,
                 body = json.dumps(data).encode() if not isinstance(data, (bytes, str)) else (data.encode() if isinstance(data, str) else data)
                 h.setdefault("Content-Type", "application/json")
             req = urllib.request.Request(url, data=body, headers=h)
+            if deadline is not None:
+                remaining = deadline - (time.time() - t0)
+                if remaining <= 0:
+                    raise TimeoutError("HTTP deadline elapsed")
+                timeout = min(timeout, remaining)
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read().decode("utf-8", "replace")
+                result = r.read().decode("utf-8", "replace")
+                if cache and result.strip():
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    part = cache.with_suffix(".tmp")
+                    part.write_text(result, encoding="utf-8")
+                    part.replace(cache)
+                return result
         except urllib.error.HTTPError as e:
             last = e
             try:
@@ -70,12 +91,12 @@ def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40,
             except Exception:
                 e.body_text = ""
             if e.code == 429 and QUOTA_RE.search(e.body_text):
-                log(f"[http] 429 quota/budget exhausted on {url[:90]}… (not retrying)")
+                log(f"[http] 429 quota/budget exhausted on {endpoint}… (not retrying)")
                 raise
             if e.code in (429, 500, 502, 503, 504) and i < retries:
                 ra = e.headers.get("Retry-After")
                 wait = float(ra) if ra and ra.isdigit() else backoff * (2 ** i)
-                log(f"[http] {e.code} on {url[:90]}… retry in {min(wait, max_wait):.0f}s ({i + 1}/{retries})")
+                log(f"[http] {e.code} on {endpoint}… retry in {min(wait, max_wait):.0f}s ({i + 1}/{retries})")
                 if _sleep_or_give_up(wait):
                     continue
                 log("[http] deadline reached, giving up")
@@ -131,7 +152,11 @@ PREPRINT_SERVER_NAMES = ("medRxiv", "bioRxiv", "ChemRxiv", "SSRN", "Research Squ
 def norm_arxiv(s):
     if not s:
         return ""
-    m = ARXIV_RE.search(str(s))
+    value = str(s).strip()
+    if not (re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", value, re.I)
+            or re.search(r"(?:arxiv[:./ ]|arxiv\.org/)", value, re.I)):
+        return ""
+    m = ARXIV_RE.search(value)
     return m.group(1) if m else ""
 
 
@@ -252,7 +277,7 @@ def author_surname(name):
 
 
 def norm_title(s):
-    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", (s or "").lower())
+    return "".join(c for c in (s or "").casefold() if c.isalnum())
 
 
 def surname_key(name):
@@ -261,6 +286,42 @@ def surname_key(name):
     s = author_surname(name)
     s = unicodedata.normalize("NFKD", s)
     return re.sub(r"[^a-z]", "", "".join(c for c in s if not unicodedata.combining(c)).lower())
+
+
+def norm_pmid(value):
+    m = re.fullmatch(r"(?:PMID:?\s*|https?://(?:pubmed\.ncbi\.nlm\.nih\.gov/|www\.ncbi\.nlm\.nih\.gov/pubmed/))?(\d+)/?",
+                     str(value or "").strip(), re.I)
+    return m[1] if m else ""
+
+
+def aliases(rec):
+    """Identifiers for a work, including explicitly linked versions."""
+    keys = set()
+    for value in [rec.get(k) for k in ("doi", "preprint_doi", "published")] + [
+            d for k in ("preprint_dois", "is_preprint_of", "has_preprint") for d in rec.get(k) or []]:
+        doi = norm_doi(value)
+        if doi:
+            keys.add("doi:" + doi)
+            if doi.startswith("10.48550/arxiv."):
+                keys.add("arxiv:" + doi.split("arxiv.")[-1])
+    for field, normalizer in (("pmid", norm_pmid), ("arxiv", norm_arxiv)):
+        v = normalizer(rec.get(field) or (rec.get("url") if field == "arxiv" else ""))
+        if v:
+            keys.add(field + ":" + v)
+    for key in ("preprint_pmid", "published_pmid"):
+        value = norm_pmid(rec.get(key))
+        if value:
+            keys.add("pmid:" + value)
+    return keys
+
+
+def conflicting_ids(a, b):
+    """Keep different authoritative identifiers separate pending review."""
+    aa, bb = aliases(a), aliases(b)
+    if aa & bb:
+        return False
+    return any(any(k.startswith(p) for k in aa) and any(k.startswith(p) for k in bb)
+               for p in ("doi:", "arxiv:", "pmid:"))
 
 
 def dedup_key(rec):
@@ -273,7 +334,12 @@ def dedup_key(rec):
         return "arxiv:" + ax
     if doi:
         return "arxiv:" + doi.split("arxiv.")[-1]
-    return "title:" + norm_title(rec.get("title"))
+    pmid = norm_pmid(rec.get("pmid"))
+    if pmid:
+        return "pmid:" + pmid
+    title = norm_title(rec.get("title") or rec.get("name"))
+    authors = rec.get("authors") or []
+    return "title:" + title + (":" + surname_key(authors[0]) if title and authors and authors[0] else "")
 
 
 def write_jsonl(path, rows):
@@ -322,7 +388,7 @@ def log_query(path, source, query, hits=None, retrieved=None, out=None, **extra)
     path = path or os.environ.get("SURVEY_QUERY_LOG")
     if not path:
         return
-    _write_log(path, source, query, hits, retrieved, out, extra)
+    _write_log(path, source, query, hits, retrieved, os.environ.get("SURVEY_LOG_OUTPUT") or out, extra)
     log(f"[log] query appended to {path}")
 
 
