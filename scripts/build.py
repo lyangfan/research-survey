@@ -578,6 +578,13 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     analysis = load(d, "analysis.json", {}) if os.path.isfile(os.path.join(d, "analysis.json")) else {}
     check_publications(works, meta, err, warn, strict)
     check_analysis(analysis, works, err, warn, strict)
+    from fulltext import report_requests
+    requests = []
+    if not errors:
+        try:
+            requests = report_requests(d, works, analysis)
+        except ValueError as exc:
+            err(f"fulltext_requests.json: {exc}")
     if strict and not works:
         err("cannot publish an empty survey")
     for r in repos:
@@ -613,6 +620,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     data, L, check, th, levels = derive(meta, works, teams, repos, events, lang, portals)
 
     data["analysis"] = analysis
+    data["requests"] = requests
     data["checkDate"] = check
     data["lang"] = lang
     data["mapEnabled"] = bool(teams and not no_map and meta.get("map", {}).get("enabled", True))

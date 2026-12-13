@@ -339,7 +339,8 @@ def update(p, plan, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
-                                         "build", "update", "benchmark", "audit", "run"])
+                                         "build", "update", "benchmark", "audit", "run",
+                                         "request", "receive", "revise"])
     parser.add_argument("project", type=Path)
     parser.add_argument("--topic")
     parser.add_argument("--domain", choices=["life", "cs", "general"], default="general")
@@ -358,8 +359,14 @@ def main():
     parser.add_argument("--no-map", action="store_true")
     parser.add_argument("--world", type=Path)
     parser.add_argument("--screened", default="screening.csv")
+    parser.add_argument("--files", nargs="+", type=Path, help="local PDFs for receive")
+    parser.add_argument("--work", help="manual work ID for a single verified PDF")
+    parser.add_argument("--review", type=Path, help="completed private review form for revise")
     args = parser.parse_args()
     p, cmd = args.project.resolve(), args.action
+    if cmd in ("request", "receive", "revise"):
+        from fulltext import run as review_fulltext
+        return review_fulltext(p, args, invoke)
     if cmd == "init":
         return init(p, args)
     if cmd == "benchmark":

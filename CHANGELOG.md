@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a follow-up for missing full texts. Share DOI links and questions, accept PDFs in batches, and publish a separate revision after page-level evidence review.
+
 - Add `survey.py` for reproducible multi-source plans, local library import, resumable requests, screening, audit, ranking, review of changes, and evaluation. The original script entry points remain available.
 - Track the first public date separately from the citation year. Preserve linked identifiers and explicitly verified status. Strengthen saturation checks and flag incomplete results.
 - Add an offline responsive reader with evidence panels, curated graphs, comparisons, bookmarks, filtered exports, theme and interface language switches, and print styles.

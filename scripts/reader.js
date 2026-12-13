@@ -86,12 +86,21 @@ const entries=groups.flatMap(key=>(DATA.analysis[key]||[]).map(c=>({...c,group:k
 const heading={claims:tr('关键发现','FINDING'),debates:tr('研究争议','DEBATE'),gaps:tr('待研究问题','OPEN QUESTION')};
 const stance={support:tr('支持','Support'),challenge:tr('不同结论','Challenge'),context:tr('背景','Context')};
 const level={abstract:tr('摘要','Abstract'),full_text:tr('全文','Full text'),official:tr('官方资料','Official'),metadata:tr('元数据','Metadata')};
+function reviewHistory(c){
+ const decisions={confirm:tr('结论保留','Confirmed'),qualify:tr('补充适用条件','Qualified'),
+  correct:tr('修正结论','Corrected'),insufficient:tr('证据不足','Insufficient evidence')};
+ return c.evidence.filter(e=>e.review).map(e=>`<details class="review-diff">
+  <summary>${tr('全文复核','Full text reviewed')} · ${decisions[e.review.decision]||''} · ${esc(e.locator)}</summary>
+  <b>${esc(workByID.get(e.work).name)} · ${esc(e.review.date)}</b>
+  <p>${tr('原判断','Before')}　${esc(e.review.previous)}</p>
+  <p>${tr('复核后','After')}　${esc(e.finding)}</p></details>`).join('');
+}
 function cite(w,e){
  return `<button class="cite" data-work="${byIndex.get(w.id)}" title="${esc(w.title||w.name)}">[${w.refNumber}] ${esc(w.name.length>28?w.name.slice(0,26)+'…':w.name)} · ${level[e.level]} ↗</button>`;
 }
 $('claims').innerHTML=entries.map((c,i)=>`<article class="finding"><div><small>${heading[c.group]} <span>/ ${String(i+1).padStart(2,'0')}</span></small><h3>${esc(c.text)}</h3>
  <p>${esc(c.summary)}</p>${['conditions','limitations','next_step','resources','risk'].filter(k=>c[k]).map(k=>`<p>${esc(c[k])}</p>`).join('')}
- ${c.evidence.map(e=>cite(workByID.get(e.work),e)).join('')}</div>${seal(i)}</article>`).join('');
+ ${c.evidence.map(e=>cite(workByID.get(e.work),e)).join('')}${reviewHistory(c)}</div>${seal(i)}</article>`).join('');
 const flow=DATA.analysis.flow;
 if(flow){
  const labels={retrieved:tr('检索记录','Retrieved'),unique:tr('去重后','Unique'),screened:tr('已筛选','Screened'),excluded:tr('排除','Excluded'),included:tr('纳入','Included')};
@@ -265,4 +274,60 @@ function drawGraph(){
 drawGraph();
 for(const el of document.querySelectorAll('span.chip,.phase,.odc.clk,th[data-k]')){
  el.tabIndex=0;el.setAttribute('role','button');
+}
+
+// A local report never uploads PDFs. It hands the user back to the original conversation.
+if(DATA.requests?.length){
+ const rows=DATA.requests;
+ const dialog=document.createElement('dialog');
+ dialog.id='reading-request';dialog.setAttribute('aria-labelledby','request-title');
+ document.body.appendChild(dialog);
+ const show=()=>{dialog.showModal();dialog.scrollTop=0};
+ button('cover-actions',tr('补充全文','Full texts')+' <span>'+rows.length+'</span>',show,'request-open');
+ dialog.innerHTML=`<button aria-label="${tr('关闭','Close')}" id="request-close">×</button>
+  <div class="byline">RESEARCH ATLAS &nbsp; / &nbsp; ${tr('证据复核','EVIDENCE REVIEW')}</div>
+  <h2 id="request-title">${tr('补充论文全文','Add full texts')}</h2>
+  <p>${tr('这份报告中，以下问题还需要查阅原文。任选一篇，将有权分享的 PDF 发回原对话，无需改名。','These questions need a closer reading. Send any PDF you can share to the original chat. No renaming needed.')}</p>
+  <div id="request-list">${rows.map((r,i)=>`<article>
+   <div class="byline">${String(i+1).padStart(2,'0')} &nbsp; / &nbsp; ${tr('待核对','TO CHECK')}</div>
+   <h3>${esc(r.title)}</h3><p>${esc(r.question)}</p>
+   ${r.doi?`<div class="request-doi">${external(r.resolver,'DOI  '+r.doi)} <button data-copy="${i}">${tr('复制 DOI','Copy DOI')}</button></div>`:''}
+   <div class="ref-link">
+    ${r.open_url?external(r.open_url,tr('公开全文','Open full text')):''}
+    ${r.url!==r.resolver?external(r.url,tr('原文页面','Source')):''}
+    ${r.preprint?external(r.preprint,tr('预印本','Preprint')):''}
+   </div>
+   <details><summary>${tr('关联结论','Related findings')} · ${r.affects.length}</summary>
+    ${r.affects.map(t=>`<div>${esc(t)}</div>`).join('')}</details>
+   </article>`).join('')}</div>
+  <div class="request-bottom">
+   <p>${tr('本页不会上传文件。回传后会先核对版本和页码，再生成修订版。你也可以保留初版，稍后再补。','This page does not upload files. The edition and page references must be checked before revision. You can return later.')}</p>
+   <div class="tools"><button id="request-download" class="action">${tr('下载清单','Download list')} · CSV</button>
+   <button id="request-later">${tr('稍后再补','Maybe later')}</button></div>
+
+  </div>`;
+ $('request-close').onclick=$('request-later').onclick=()=>dialog.close();
+ dialog.querySelectorAll('button[data-copy]').forEach(b=>b.onclick=async()=>{
+   const doi=rows[Number(b.dataset.copy)].doi;
+   try{
+    await navigator.clipboard.writeText(doi);
+    b.textContent=tr('已复制','Copied');
+    setTimeout(()=>b.textContent=tr('复制 DOI','Copy DOI'),1800);
+   }catch{
+    const range=document.createRange();
+    const text=b.previousElementSibling.firstChild;
+    range.setStart(text, text.data.indexOf(doi));range.setEnd(text, text.data.indexOf(doi)+doi.length);
+    const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+    b.textContent=tr('请手动复制','Copy selection');
+   }
+ });
+ $('request-download').onclick=()=>{
+   const fields=['title','doi','resolver','url','open_url','preprint','question','affects','work'];
+   const cell=x=>'"'+String(x??'').replace(/^(\s*[=+\-@])/,"'$1").replaceAll('"','""')+'"';
+   const csv=[fields.join(','),...rows.map(r=>fields.map(k=>cell(r[k])).join(','))].join('\r\n');
+   const a=document.createElement('a');a.download='fulltext-requests.csv';
+   a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+ if(location.hash==='#fulltext')show();
 }

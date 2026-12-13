@@ -20,3 +20,5 @@ python scripts/export_bibtex.py examples/agent-science-mini --out out/references
 `works.json` 中有 3 条标了 `"featured": true`（The AI Scientist、AI co-scientist、CRESt）：它们是里程碑/旗舰工作，分类树图优先显示，代表作表可用“★ 仅里程碑”筛选。
 
 示例保留原有调研的时间与 GitHub 快照。10 篇工作均标为人工选取，未保留原始逐轮检索日志，无法据此估算检索召回率、饱和度或筛选流程。`analysis.json` 提供三条发现、一项争议和一个研究问题，取代重复的摘要。可点击证据查看对应文献、定位与来源。`works.json` 分别记录首次公开与正式引用年份。评测命令仅核对三个已知样本。
+
+首页“补充全文”提供两篇论文的演示清单。条目用于测试按篇回传和二次复核，不表示出版方收费。Co-Scientist 提供公开全文入口。`python survey.py request examples/agent-science-mini` 可生成聊天提示和 CSV。实际使用时先获取能公开访问的版本，只邀请用户补充尚未获得的关键资料。参见[复核步骤](../../references/fulltext.md)。

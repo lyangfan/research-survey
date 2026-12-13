@@ -75,6 +75,10 @@ Zotero、中文数据库和其他文献管理软件可导出 CSL JSON 或 RIS。
 
 `out/reading-list.json` 标记全文阅读优先级。可在项目内的 `fulltext.json` 将工作 ID 映射至有权使用的本地 TXT/Markdown 文件，例如 `{"mle":"texts/mle.md"}`。`analyze --query "evaluation protocol"` 提供候选段落位置与短预览以便回查。证据记录仍需核对上下文、版本、样本和实验条件。全文、向量与阅读清单不会自动打入网页。
 
+## 初版后补充 PDF
+
+使用 `request` 输出 DOI、链接和问题清单，`receive` 接收用户有权分享的文件。阅读原文后用 `revise` 校验页码并生成修订版。详见[全文补充流程](fulltext.md)。
+
 ## 更新与评测
 
 ```bash

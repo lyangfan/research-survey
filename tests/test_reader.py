@@ -100,3 +100,68 @@ class Reader(unittest.TestCase):
             p.locator("#wq").fill("work 499")
             self.assertEqual(p.locator("#wt tbody tr").count(),1)
             browser.close()
+
+    def test_fulltext_dialog_and_pdf(self):
+        import importlib.util
+        import json
+        import shutil
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            root=Path(tmp)
+            for name in ("meta", "works", "analysis", "fulltext_requests", "teams", "repos", "timeline"):
+                filename = name+".json"
+                shutil.copyfile(ROOT/"examples"/"agent-science-mini"/filename,root/filename)
+            out = root/"sample.html"
+            build.render(root, str(out), no_download=True, strict=True, no_map=True)
+            browser = pw.chromium.launch()
+            p = browser.new_page(viewport={"width":390,"height":844})
+            p.context.set_offline(True)
+            p.set_default_timeout(6000)
+            p.goto(out.as_uri())
+            p.locator("#request-open").click()
+            self.assertEqual(p.locator("#request-list article").count(),2)
+            self.assertEqual(p.locator(".request-doi a").first.get_attribute("href"),
+                             "https://doi.org/10.1038/s41586-026-10644-y")
+            self.assertTrue(p.locator("#reading-request").evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+            # Avoid touching the system clipboard while checking the actual copy payload.
+            p.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+                value: {writeText: async value=>{window.testCopiedDOI=value}}, configurable:true})""")
+            p.locator("#request-list button[data-copy]").first.click()
+            self.assertEqual(p.evaluate("window.testCopiedDOI"), "10.1038/s41586-026-10644-y")
+            p.locator("#request-list summary").first.click()
+            self.assertIn("研究假设",p.locator("#request-list details").first.inner_text())
+            with p.expect_download() as transfer:
+                p.locator("#request-download").click()
+            self.assertIn("10.1038/s41586-025-09640-5",transfer.value.path().read_text(encoding="utf-8"))
+            p.locator("#request-later").click()
+            self.assertFalse(p.locator("#reading-request").is_visible())
+            if not shutil.which("pdftotext") and importlib.util.find_spec("pypdf") is None:
+                browser.close()
+                self.skipTest("Install pypdf or pdftotext for the live PDF parser")
+            # A generated two-page test fixture. No scientific text or PDF is redistributed.
+            entry = json.loads((root/"works.json").read_text())[1]
+            p.set_content('<h1>'+entry["title"]+'</h1>DOI: '+entry["doi"]+
+                          '<p style="break-before:page">Synthetic text for checking page-specific references. '
+                          'Keep this private passage out of the report.</p>')
+            source = root/"no-name.pdf"
+            p.pdf(path=str(source))
+            def cli(*args):
+                return subprocess.run([sys.executable,"-B",ROOT/"survey.py",args[0],root,
+                                       "--offline","--no-map",*args[1:]],check=True,capture_output=True,text=True)
+            cli("receive","--files",source)
+            self.assertIn("duplicate",cli("receive","--files",source).stdout)
+            private = root/".survey"/"fulltext"
+            form = json.loads(next(private.glob("review-*.json")).read_text())
+            form["edits"][0].update(edition_checked=True,page=2,anchor="Synthetic text for checking",
+                                    decision="qualify",summary="Revised summary",finding="Reviewed finding")
+            review = private/"checked.json"
+            review.write_text(json.dumps(form),encoding="utf-8")
+            cli("revise","--review",review)
+            revised = next((root/"out"/"revisions").glob("*/survey.html"))
+            p.goto(revised.as_uri())
+            p.locator(".review-diff summary").click()
+            self.assertIn("PDF p. 2",p.locator(".review-diff").inner_text())
+            self.assertIn("Reviewed finding",p.locator(".review-diff").inner_text())
+            self.assertNotIn("private passage",p.content())
+            self.assertEqual(p.locator("#request-list article").count(),1)
+            browser.close()

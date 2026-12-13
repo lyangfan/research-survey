@@ -14,6 +14,19 @@ python survey.py build examples/agent-science-mini --strict --offline --no-map
 
 打开 `examples/agent-science-mini/out/survey.html`。点开一条发现的证据，查看原文定位和发表状态。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
 
+## 让用户补充关键原文
+
+当摘要无法支持关键判断时，Agent 在初版中列出需要查阅的论文，直接提供 DOI、原文入口和待核对的问题。用户可以分批把有权分享的 PDF 发回对话，也可以稍后再补。首页的“补充全文”可复制 DOI、查看关联结论、下载 CSV。离线页面不会上传文件。
+
+```bash
+python survey.py request DATA
+python survey.py receive DATA --files one.pdf two.pdf
+# Agent 阅读原文并填写私有复核表
+python survey.py revise DATA --review DATA/.survey/fulltext/checked.json --offline --no-map
+```
+
+PDF 解析可选用 Poppler `pdftotext` 或 `python -m pip install pypdf`。核实后另存修订版，可在证据卡片展开“全文复核”查看变化与 PDF 页码。[完整交互和复核表说明](references/fulltext.md)
+
 ## 开始自己的调研
 
 ```bash
@@ -162,7 +175,7 @@ python -m unittest discover -s tests -v
 python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-science.json
 ```
 
-未安装 Playwright 时跳过浏览器交互测试。完整测试需要安装 `requirements.txt` 和 Chromium。CI 覆盖 Python 3.9、3.13 和离线示例构建。随附样本仅用于回归检查，领域召回率需要独立留出集。
+未安装 Playwright 时跳过浏览器交互测试。完整测试需要安装 `requirements.txt`、Chromium 及 `pypdf` 或 Poppler。CI 覆盖 Python 3.9、3.13 和离线示例构建。随附样本仅用于回归检查，领域召回率需要独立留出集。
 
 更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -184,5 +197,5 @@ python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-scie
 - See [workflow](references/workflow.md) for resumable plans, Zotero file import, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.
 - No default time window: a time range is applied to searching/screening (and `meta.time_range`) only when the user explicitly asks for one; otherwise searches run without date filters and the report states that no time restriction was applied.
 - Landmark works (`"featured": true`) are always shown under their primary direction in the taxonomy tree (cross-tagged works only fill free slots, dashed; overflow becomes a clickable "+N" leaf); optional `portals.json` adds a data-portal section with link-liveness status from `check_urls.py`.
-- Only the screenshot step needs a dependency (`playwright`; bundled, cached or system Chromium is used and Chromium is installed automatically if none is found); everything else is standard-library Python 3.9+. See [CHANGELOG.md](CHANGELOG.md).
+- Core search and reporting use Python 3.9+ with the standard library. Screenshots need `playwright`. Optional [PDF follow-up](references/fulltext.md) uses Poppler or `pypdf` to prepare page checks for a separate revision. See [CHANGELOG.md](CHANGELOG.md).
 - License: MIT. Bundles Apache ECharts 5.6.0 (Apache-2.0, NOTICE included). World map: Natural Earth (public domain), downloaded at build time, not committed.
