@@ -36,6 +36,13 @@ class Reader(unittest.TestCase):
             p.locator("#jump").click()
             p.locator("#wq").fill("10.1038/s41586-026-10644-y")
             self.assertEqual(p.locator("#wt tbody tr").count(),1)
+            p.locator("#wyr").select_option("2025")
+            self.assertEqual(p.locator("#wt tbody tr").count(),1)
+            p.locator("#wyr").select_option("cite:2026")
+            self.assertEqual(p.locator("#wt .wd").first.inner_text(),"2026")
+            p.locator("#wyr").select_option("cite:2025")
+            self.assertEqual(p.locator("#wt tbody tr").count(),0)
+            p.locator("#wyr").select_option("")
             for ext in ("csv", "bib", "ris"):
                 p.locator("#format").select_option(ext)
                 with p.expect_download() as transfer:
@@ -132,7 +139,10 @@ class Reader(unittest.TestCase):
             self.assertIn("研究假设",p.locator("#request-list details").first.inner_text())
             with p.expect_download() as transfer:
                 p.locator("#request-download").click()
-            self.assertIn("10.1038/s41586-025-09640-5",transfer.value.path().read_text(encoding="utf-8"))
+            download = transfer.value.path().read_text(encoding="utf-8")
+            self.assertIn("10.1038/s41586-025-09640-5",download)
+            self.assertNotIn("10.1038/s41586-026-10644-y",download)
+            self.assertIn("1",p.locator("#request-open").inner_text())
             p.locator("#request-later").click()
             self.assertFalse(p.locator("#reading-request").is_visible())
             if not shutil.which("pdftotext") and importlib.util.find_spec("pypdf") is None:
@@ -148,7 +158,7 @@ class Reader(unittest.TestCase):
             def cli(*args):
                 return subprocess.run([sys.executable,"-B",ROOT/"survey.py",args[0],root,
                                        "--offline","--no-map",*args[1:]],check=True,capture_output=True,text=True)
-            cli("receive","--files",source)
+            cli("receive","--files",root)
             self.assertIn("duplicate",cli("receive","--files",source).stdout)
             private = root/".survey"/"fulltext"
             form = json.loads(next(private.glob("review-*.json")).read_text())

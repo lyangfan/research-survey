@@ -79,12 +79,16 @@ def esearch(term, d_from=None, d_to=None, max_n=100, sort="relevance", page=500)
         if d_from or d_to:
             p.update(datetype="pdat", mindate=d_from or "1800", maxdate=d_to or "3000")
         r = get_json(BASE + "/esearch.fcgi", params=_p(p))["esearchresult"]
+        if r.get("error") or "count" not in r:
+            raise ValueError("invalid PubMed search response")
         if count is None:
-            count, qt = int(r.get("count", 0)), r.get("querytranslation", "")
+            count, qt = int(r["count"]), r.get("querytranslation", "")
             log(f"[pubmed] total hits (count) = {count}")
             if qt:
                 log(f"[pubmed] query translation: {qt}")
         got = r.get("idlist", [])
+        if n > 0 and not got and start < count:
+            raise ValueError("missing PubMed result page")
         ids += got
         start += len(got)
         if not got or start >= count or len(ids) >= max_n:
@@ -174,8 +178,8 @@ def search(term, d_from=None, d_to=None, max_n=100, sort="relevance", abstracts=
     rows = []
     for pid in ids:
         r = summ.get(pid)
-        if not r:
-            continue
+        if not r or (abstracts and pid not in extra):
+            raise ValueError("incomplete PubMed summary or article page")
         x = extra.get(pid)
         if x:
             r["abstract"], r["affiliation"], r["mesh"] = x["abstract"], x["affiliation"], x["mesh"]
@@ -190,6 +194,7 @@ def search(term, d_from=None, d_to=None, max_n=100, sort="relevance", abstracts=
                 r["date_epub"] = x["date_epub"]
                 r["date"] = _first_date(x["date_epub"], r["date"])
             r["country_guess"] = guess_country(x["affiliation"])
+            r["corporate_author"] = x["corporate_authors"]
             for c in x["corporate_authors"]:
                 if c not in r["authors"]:
                     r["authors"].append(c)
@@ -210,7 +215,12 @@ if __name__ == "__main__":
     ap.add_argument("--log", help="append query + hit count to this TSV (default $SURVEY_QUERY_LOG)")
     ap.add_argument("--out", default="-")
     a = ap.parse_args()
-    rows, count, qt = search(a.term, a.d_from, a.d_to, a.max, a.sort, not a.no_abstracts, a.count_only)
+    try:
+        rows, count, qt = search(a.term, a.d_from, a.d_to, a.max, a.sort, not a.no_abstracts, a.count_only)
+    except (OSError, ValueError, KeyError, ET.ParseError) as exc:
+        log_query(a.log, "pubmed", a.term, degraded=type(exc).__name__)
+        log(f"[pubmed] incomplete search ({type(exc).__name__}), retry before reporting coverage")
+        raise SystemExit(2)
     log_query(a.log, "pubmed", a.term, count, len(rows), a.out if not a.count_only else "",
               sort=a.sort, date=(f"{a.d_from or ''}..{a.d_to or ''}" if a.d_from or a.d_to else ""), translation=qt)
     if a.count_only:

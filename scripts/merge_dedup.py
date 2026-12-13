@@ -73,11 +73,11 @@ import urllib.parse
 from common import (PREPRINT_SERVER_RE, clean_title, dedup_key, get_json, is_preprint_doi, is_rxiv_doi, norm_arxiv,
                     norm_doi, norm_title, preprint_server, read_records, surname_key, write_jsonl, log, today)
 from work_names import truncate_words
-from common import conflicting_ids, norm_pmid
+from common import conflicting_ids, distinct_taxa, norm_pmid
 
 PREPRINT_VENUES = re.compile(PREPRINT_SERVER_RE.pattern + r"|openreview\.net$|^$", re.I)
 # fields that describe the preprint itself and must not leak into the journal record when merging
-PREPRINT_ONLY = {"is_preprint", "epmc_src", "epmc_id", "status", "venue", "url", "types", "type", "version",
+PREPRINT_ONLY = {"oa_urls", "is_preprint", "epmc_src", "epmc_id", "status", "venue", "url", "types", "type", "version",
                  "versions", "published", "published_journal", "published_pmid", "published_ref", "published_date",
                  "is_preprint_of", "category", "date_first", "date_epub", "date_print", "date_v1", "date_latest",
                  "date_note", "url_latest", "server", "venue_type", "doi", "pmid", "pmcid", "citations", "date",
@@ -115,6 +115,8 @@ def guess_status(r):
 
 
 def _merge_same(m, r):
+    if m.get("pmid") and r.get("pmid") and m["pmid"] != r["pmid"]:
+        m.setdefault("review_alerts", []).append(dict(type="Conflicting PMIDs", values=[m["pmid"], r["pmid"]]))
     if r.get("review_alerts"):
         m["review_alerts"] = [x for x in m.get("review_alerts", []) if x not in r["review_alerts"]] + r["review_alerts"]
     for kk, vv in r.items():
@@ -124,7 +126,7 @@ def _merge_same(m, r):
         m["date"] = r["date"]  # first public date
     if r.get("venue") and PREPRINT_VENUES.search(m.get("venue") or "") and not PREPRINT_VENUES.search(r["venue"]):
         m["venue"] = r["venue"]  # prefer a real venue over "arXiv.org" / S2's "bioRxiv"
-    for k in ("is_preprint_of", "has_preprint", "preprint_epmc_ids", "found_via", "query_ids", "seeds"):
+    for k in ("is_preprint_of", "has_preprint", "preprint_epmc_ids", "found_via", "query_ids", "seeds", "oa_urls"):
         if r.get(k):
             m[k] = sorted(set(m.get(k) or []) | set(r[k] if isinstance(r[k], list) else [r[k]]))
     m["sources"] = sorted(set(m["sources"]) | set(r.get("sources") or [r.get("source", "?")]))
@@ -183,7 +185,7 @@ def to_stub(p, pubdoi, how, journal=""):
     p["doi"], p["url"] = pubdoi, "https://doi.org/" + pubdoi
     if p.get("pmid"):
         p["preprint_pmid"] = p["pmid"]
-    for k in ("date_online", "date_epub", "date_print", "volume", "issue", "pages", "pmid"):
+    for k in ("date_online", "date_epub", "date_print", "volume", "issue", "pages", "pmid", "pmcid", "oa_urls"):
         p.pop(k, None)
     p["venue"] = journal or p.get("published_journal") or ""
     for k in ("is_preprint", "epmc_src", "status", "server"):
@@ -350,7 +352,8 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
             s = difflib.SequenceMatcher(None, t, norm_title(j.get("title"))).ratio()
             if s > score:
                 best, score = j, s
-        if best is not None and score >= fuzzy and not conflicting_ids(p, best):
+        if (best is not None and score >= fuzzy and not conflicting_ids(p, best)
+                and not distinct_taxa(p.get("title"), best.get("title"))):
             link(p, best, "fuzzy")
             best.setdefault("link_note", []).append(
                 f"fuzzy {score:.2f} with {p.get('doi') or p.get('arxiv') or truncate_words(p.get('title') or '', 40)}")
@@ -464,7 +467,7 @@ if __name__ == "__main__":
                      authors=[x for x in r.get("authors", []) if x], doi=r.get("doi", ""), arxiv=r.get("arxiv", ""),
                      url=r.get("url") or (f"https://arxiv.org/abs/{r['arxiv']}" if r.get("arxiv") else ""),
                      contrib="", found_via=fv, checked="", retrieved_at=r.get("checked") or today(), note="TODO: verify status/venue/date, fill inst/country/contrib")
-            for k in ("pmid", "preprint_doi", "preprint_url", "preprint_date", "preprint_dois", "link_method",
+            for k in ("pmid", "pmcid", "oa_urls", "corporate_author", "preprint_doi", "preprint_url", "preprint_date", "preprint_dois", "link_method",
                       "citations", "affiliation", "country_guess", "edition_date_candidate", "date_print",
                       "volume", "issue", "pages", "seeds", "sources", "review_alerts", "query_ids", "preprint_pmid", "date_note", "preprint_date_note"):
                 if r.get(k):

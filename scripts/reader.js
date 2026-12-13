@@ -279,21 +279,23 @@ for(const el of document.querySelectorAll('span.chip,.phase,.odc.clk,th[data-k]'
 // A local report never uploads PDFs. It hands the user back to the original conversation.
 if(DATA.requests?.length){
  const rows=DATA.requests;
+ const needed=r=>!r.lookup_pending&&(!r.open_url||r.force_request);
+ const ask=rows.filter(needed);
  const dialog=document.createElement('dialog');
  dialog.id='reading-request';dialog.setAttribute('aria-labelledby','request-title');
  document.body.appendChild(dialog);
  const show=()=>{dialog.showModal();dialog.scrollTop=0};
- button('cover-actions',tr('补充全文','Full texts')+' <span>'+rows.length+'</span>',show,'request-open');
+ button('cover-actions',(ask.length?tr('待补全文','PDFs needed'):tr('全文入口','Sources'))+' <span>'+(ask.length||rows.length)+'</span>',show,'request-open');
  dialog.innerHTML=`<button aria-label="${tr('关闭','Close')}" id="request-close">×</button>
   <div class="byline">RESEARCH ATLAS &nbsp; / &nbsp; ${tr('证据复核','EVIDENCE REVIEW')}</div>
-  <h2 id="request-title">${tr('补充论文全文','Add full texts')}</h2>
-  <p>${tr('这份报告中，以下问题还需要查阅原文。任选一篇，将有权分享的 PDF 发回原对话，无需改名。','These questions need a closer reading. Send any PDF you can share to the original chat. No renaming needed.')}</p>
+  <h2 id="request-title">${ask.length?tr('补充论文全文','Add full texts'):tr('核对全文入口','Check access')}</h2>
+  <p>${ask.length?tr('只需关注标有「待补全文」的论文。任选一篇，将有权分享的 PDF 发回原对话，无需改名。','Only items marked “PDF needed” need your help. Send any PDF you can share to the original chat. No renaming needed.'):tr('目前无需上传。以下入口仍需核实版本和可访问性。','No upload needed now. Check version and availability at each link.')}</p>
   <div id="request-list">${rows.map((r,i)=>`<article>
-   <div class="byline">${String(i+1).padStart(2,'0')} &nbsp; / &nbsp; ${tr('待核对','TO CHECK')}</div>
+   <div class="byline">${String(i+1).padStart(2,'0')} &nbsp; / &nbsp; ${r.lookup_pending?tr('待重试 · 暂无需上传','Lookup pending · No upload needed'):needed(r)?tr('待补全文','PDF needed'):tr('先查公开入口 · 暂无需上传','Public link · No upload needed')}</div>
    <h3>${esc(r.title)}</h3><p>${esc(r.question)}</p>
    ${r.doi?`<div class="request-doi">${external(r.resolver,'DOI  '+r.doi)} <button data-copy="${i}">${tr('复制 DOI','Copy DOI')}</button></div>`:''}
    <div class="ref-link">
-    ${r.open_url?external(r.open_url,tr('公开全文','Open full text')):''}
+    ${r.open_url?external(r.open_url,tr('公开入口','Access link')):''}
     ${r.url!==r.resolver?external(r.url,tr('原文页面','Source')):''}
     ${r.preprint?external(r.preprint,tr('预印本','Preprint')):''}
    </div>
@@ -302,7 +304,7 @@ if(DATA.requests?.length){
    </article>`).join('')}</div>
   <div class="request-bottom">
    <p>${tr('本页不会上传文件。回传后会先核对版本和页码，再生成修订版。你也可以保留初版，稍后再补。','This page does not upload files. The edition and page references must be checked before revision. You can return later.')}</p>
-   <div class="tools"><button id="request-download" class="action">${tr('下载清单','Download list')} · CSV</button>
+   <div class="tools"><button id="request-download" class="action" ${ask.length?"":'hidden disabled style="display:none"'}>${tr('下载清单','Download list')} · CSV</button>
    <button id="request-later">${tr('稍后再补','Maybe later')}</button></div>
 
   </div>`;
@@ -324,7 +326,7 @@ if(DATA.requests?.length){
  $('request-download').onclick=()=>{
    const fields=['title','doi','resolver','url','open_url','preprint','question','affects','work'];
    const cell=x=>'"'+String(x??'').replace(/^(\s*[=+\-@])/,"'$1").replaceAll('"','""')+'"';
-   const csv=[fields.join(','),...rows.map(r=>fields.map(k=>cell(r[k])).join(','))].join('\r\n');
+   const csv=[fields.join(','),...ask.map(r=>fields.map(k=>cell(r[k])).join(','))].join('\r\n');
    const a=document.createElement('a');a.download='fulltext-requests.csv';
    a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);

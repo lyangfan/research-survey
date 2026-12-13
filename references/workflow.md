@@ -59,6 +59,9 @@ python survey.py build survey-data --strict
 }
 ```
 
+- 中文选题可在计划中写 `"ranking_terms": ["single cell", "foundation model"]` 用于本地排序。概念词也参与排序。默认 `"ranking_focus":"topic"`，按标题和摘要整体评分。已知目标时可设 `"ranking_focus":"title"`，在同一词频统计下等权结合标题分和整体分。`--query` 覆盖本地排序词。两种模式均不自动翻译或发出查询。
+- 普通检索漏掉已知工作时，追加标题词查询。示例为 `{"source":"pubmed","query":"3000 rice genomes project","field":"title","number_variants":true,"strategy":"title","round":"supplement"}`。PubMed 和 Europe PMC 按词取交集，`number_variants` 另试千分位写法，仅对这两种标题检索使用。作者、期刊和布尔表达式留给普通检索。Crossref 可指定 `"field":"title"` 及 `"work_type":"proceedings-article"` 等类型。保留原检索避免丢掉非题名线索。
+- `analyze` 输出 `out/year-review.json` 供核对跨年记录。数据库的日期筛选可能同时命中在线日期、印刷日期或首次公开日期。逐条核实首发和引用年，报告中用年份下拉框分别检查两种计数。热力图始终按首发年份。
 - `concepts` 可选。同一组为同义词，组间为不同概念。按 `sources` 生成多组查询。`queries` 也可直接指定 `pubmed / europepmc / s2 / arxiv / openalex / crossref` 的检索式，以及 `refs / cites / page-ids / repo-cites` 的种子。检索方式由 `strategy` 标记。使用 `round` 区分轮次，`direction` 标明单一目标方向。先按实际执行顺序排列查询。
 - 对明确的时间范围，使用各库支持的 `from/to` 或 S2 的 `year`，同时填写 `meta.time_range`。具名检索与引文扩展可能返回窗口外记录，按首发日期筛选。严格构建拒绝范围外代表作。
 - 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，从相关候选挑选术语、引文种子和 PubMed 作者/机构。追加的查询保存在计划中。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。

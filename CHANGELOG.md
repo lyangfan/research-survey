@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exercise 18 topics and six modes offline. Add optional live retrieval probes, year checks and cached replay.
+- Support local bilingual terms, optional title ranking and title queries. Check conflicting identifiers, species, collective authors and year differences before publication.
+- Separate public access hints, failed lookups and outstanding requests. Add optional Europe PMC lookups, read-only Zotero Desktop matching and folder intake.
+
 - Add a follow-up for missing full texts. Share DOI links and questions, accept PDFs in batches, and publish a separate revision after page-level evidence review.
 
 - Add `survey.py` for reproducible multi-source plans, local library import, resumable requests, screening, audit, ranking, review of changes, and evaluation. The original script entry points remain available.

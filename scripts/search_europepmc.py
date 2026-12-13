@@ -48,6 +48,7 @@ import urllib.parse
 
 from common import (DOI_RE, clean_title, get_json, is_preprint_doi, log, log_lookup, log_query, norm_doi, today,
                     write_jsonl)
+from access import europe_urls
 from countries import guess_country
 
 BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
@@ -115,7 +116,9 @@ def norm(r):
     if printd and printd.endswith("-00"):
         printd = printd[:7].rstrip("-0") if printd[5:7] == "00" else printd[:7]
     return dict(
-        source="europepmc", review_alerts=[{"type": name} for name in ((r.get("pubTypeList") or {}).get("pubType") or [])
+        source="europepmc", oa_urls=europe_urls(r),
+        corporate_author=[a["collectiveName"] for a in aus if a.get("collectiveName")],
+        review_alerts=[{"type": name} for name in ((r.get("pubTypeList") or {}).get("pubType") or [])
             if re.search("retract|erratum|concern|correct", name, re.I)], epmc_src=src, epmc_id=r.get("id"), title=clean_title(r.get("title")),
         authors=[a for a in authors if a], date=_first_date(epub, first, printd), date_first=first,
         date_epub=epub, date_print=printd, venue=venue or ("preprint" if is_pre else ""),
@@ -155,8 +158,11 @@ def search(query, d_from=None, d_to=None, preprints=False, max_n=100, sort=None,
             if code is not None and code < 500 and code != 429:
                 state["degraded"] += " -> check the query syntax"
             break
+        if not isinstance(d, dict) or d.get("hitCount") is None or d.get("error"):
+            state["degraded"] = "invalid Europe PMC response"
+            break
         if hits is None:
-            hits = int(d.get("hitCount") or 0)
+            hits = int(d["hitCount"])
             log(f"[europepmc] hitCount = {hits}  query: {q}")
             if count_only:
                 break
@@ -167,6 +173,8 @@ def search(query, d_from=None, d_to=None, preprints=False, max_n=100, sort=None,
         if not res or not nxt or nxt == cursor or len(rows) >= max_n:
             break
         cursor = nxt
+    if not count_only and hits and len(rows) < min(hits, max_n):
+        state.setdefault("degraded", "partial Europe PMC result set")
     return rows[:max_n], hits, q
 
 

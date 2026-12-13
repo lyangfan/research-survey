@@ -1,6 +1,6 @@
 """Bounded follow-up plans. No queries are submitted by this module."""
 from collections import defaultdict
-from library import rank, suggestions
+from library import rank, ranking_query, suggestions
 from common import norm_doi
 
 
@@ -34,7 +34,7 @@ def followup(plan, rows, budget):
     source = next((s for s in ("pubmed", "europepmc", "s2", "openalex", "crossref", "arxiv") if s in sources), None)
     used = {q.get("query") for q in plan["queries"]}
     seeded = {(q["source"], seed) for q in plan["queries"] for seed in q.get("seeds", [])}
-    ranked = rank(rows, plan["topic"])
+    ranked = rank(rows, ranking_query(plan), focus=plan.get("ranking_focus","topic"))
     shortlisted = [r for sim,r in ranked[:50] if sim > 0]
     proposals = defaultdict(list)
     if source:

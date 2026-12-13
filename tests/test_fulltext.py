@@ -37,9 +37,12 @@ class Handoff(unittest.TestCase):
 
     def test_request(self):
         message = self.cli("request")
-        self.assertIn("10.1038/s41586-026-10644-y", message)
-        self.assertIn("PMC13345910", message)
-        self.assertEqual(len(survey.read(self.p/"out/fulltext/requests.json")), 2)
+        self.assertIn("10.1038/s41586-025-09640-5", message)
+        self.assertNotIn("10.1038/s41586-026-10644-y", message)
+        sources = survey.read(self.p/"out/fulltext/sources.json")
+        self.assertEqual(len(sources), 1)
+        self.assertIn("PMC13345910", sources[0]["open_url"])
+        self.assertEqual(len(survey.read(self.p/"out/fulltext/requests.json")), 1)
         self.assertFalse(self.private.exists())
         self.assertEqual((self.p/"analysis.json").read_bytes(), self.baseline)
         self.assertTrue(fulltext.csv_cell("  =SUM(A1)").startswith("'"))

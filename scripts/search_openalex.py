@@ -39,6 +39,7 @@ import sys
 import time
 import urllib.error
 
+from access import openalex_urls
 from common import get_json, log, log_lookup, log_query, norm_doi, write_jsonl, today
 
 BASE = "https://api.openalex.org"
@@ -111,7 +112,7 @@ def norm(w):
         countries=sorted({c for a in w.get("authorships") or [] for c in a.get("countries") or []}),
         date=w.get("publication_date"), year=w.get("publication_year"), venue=src.get("display_name") or "",
         venue_type=src.get("type") or "", type=w.get("type"), doi=doi, arxiv=arxiv, pmid=ids.get("pmid", ""),
-        citations=w.get("cited_by_count"), url=loc.get("landing_page_url") or (w.get("doi") or ""),
+        oa_urls=openalex_urls(w), citations=w.get("cited_by_count"), url=loc.get("landing_page_url") or (w.get("doi") or ""),
         abstract=inv_abstract(w.get("abstract_inverted_index")), checked=today())
 
 

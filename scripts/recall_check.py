@@ -49,7 +49,7 @@ import re
 import time
 import urllib.error
 
-from common import aliases, conflicting_ids, dedup_key
+from common import aliases, conflicting_ids, dedup_key, distinct_taxa
 from common import (log, log_lookup, log_query, norm_arxiv, norm_doi, norm_title, read_records, write_jsonl)
 
 NET_ERR = (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError)
@@ -118,12 +118,17 @@ def load_pool(files):
 
 
 # ---------------------------------------------------------------- matching
+
+
 class Index:
     def __init__(self, recs):
         self.ids, self.titles = {}, {}
         self.records = recs
+        self.ambiguous = set()
         for i, r in enumerate(recs):
             for key in aliases(r):
+                if key in self.ids:
+                    self.ambiguous.add(key)
                 self.ids.setdefault(key, i)
             t = norm_title(r.get("title") or r.get("name"))
             if len(t) > 12:
@@ -131,9 +136,14 @@ class Index:
         self.tlist = list(self.titles.items())
 
     def find(self, m, fuzzy=0.92):
-        for k in sorted(aliases(m)):
-            if k in self.ids:
-                return self.ids[k], "id"
+        hits = {self.ids[k] for k in aliases(m) if k in self.ids}
+        if hits:
+            if len(hits) > 1 or self.ambiguous.intersection(aliases(m)):
+                return None, "ambiguous"
+            index = next(iter(hits))
+            if conflicting_ids(m, self.records[index]):
+                return None, "conflict"
+            return index, "id"
         t = norm_title(m.get("title"))
         if len(t) <= 12:
             return None, ""
@@ -147,7 +157,7 @@ class Index:
             sm.set_seq1(tt)
             if sm.real_quick_ratio() < fuzzy or sm.quick_ratio() < fuzzy:
                 continue
-            if conflicting_ids(m, self.records[i]):
+            if conflicting_ids(m, self.records[i]) or distinct_taxa(m.get("title"), self.records[i].get("title")):
                 continue
             s = sm.ratio()
             if s > score:

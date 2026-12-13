@@ -60,7 +60,11 @@ def author_list(w):
     names = list(w.get("authors") or [])
     have = {str(n).strip("{} ").lower() for n in names}
     out = [dict(kind="corporate", last=c.strip("{} "), first="", suffix="", raw=c) for c in corp if c.strip("{} ").lower() not in have]
+    groups = {c.strip("{} ").lower() for c in corp}
     for n in names:
+        if n.strip("{} ").lower() in groups:
+            out.append(dict(kind="corporate", last=n.strip("{} "), first="", suffix="", raw=n))
+            continue
         a = parse_author(n)
         if a:
             out.append(a)

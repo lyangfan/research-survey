@@ -94,10 +94,15 @@ def by_doi(doi):
     return [norm(get_json(f"{BASE}/works/{urllib.parse.quote(doi)}", params=_p({}), backoff=5)["message"])]
 
 
-def by_title(t, rows=5, d_from=None):
-    params = {"query.bibliographic": t, "rows": rows}
+def by_title(t, rows=5, d_from=None, field="bibliographic", work_type=None):
+    params = {"query."+field: t, "rows": rows}
+    filters = []
     if d_from:
-        params["filter"] = f"from-pub-date:{d_from}"
+        filters.append(f"from-pub-date:{d_from}")
+    if work_type:
+        filters.append("type:"+work_type)
+    if filters:
+        params["filter"] = ",".join(filters)
     d = get_json(BASE + "/works", params=_p(params), backoff=5)
     TOTAL[0] = d["message"].get("total-results")
     return [norm(m) for m in d["message"]["items"]]
@@ -108,6 +113,8 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["doi", "title"])
     ap.add_argument("query", nargs="+", help="doi: one or more DOIs; title: the title / query text (quote it)")
     ap.add_argument("--rows", type=int, default=5)
+    ap.add_argument("--field", choices=["title","bibliographic"], default="bibliographic")
+    ap.add_argument("--work-type", choices=["journal-article","proceedings-article","posted-content","book-chapter"])
     ap.add_argument("--from", dest="d_from", help="YYYY-MM-DD; optional; no date filter unless given (pass only when the user asked for a time range)")
     ap.add_argument("--log", help="title mode: search log TSV (default $SURVEY_QUERY_LOG)")
     ap.add_argument("--lookup-log", help="doi mode: lookup log TSV (default $SURVEY_LOOKUP_LOG or verify_lookups.tsv)")
@@ -133,10 +140,10 @@ if __name__ == "__main__":
     else:
         q = " ".join(a.query)
         try:
-            res = by_title(q, a.rows, a.d_from)
+            res = by_title(q, a.rows, a.d_from, a.field, a.work_type)
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
             failed = f"{type(e).__name__}: {e}"
-        log_query(a.log, "crossref-title", q, TOTAL[0], len(res), a.out, rows=a.rows, date=a.d_from or "",
+        log_query(a.log, "crossref-title", q, TOTAL[0], len(res), a.out, rows=a.rows, date=a.d_from or "", field=a.field, work_type=a.work_type or "",
                   degraded="yes" if failed else "")
     write_jsonl(a.out, res)
     if failed:

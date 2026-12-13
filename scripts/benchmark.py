@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 import sys
 
-from common import aliases, read_records
+from common import aliases, norm_doi, read_records
 from publications import work_id
 from export_bibtex import citation_date
 
@@ -40,7 +40,10 @@ def score(gold, works, analysis):
                 if row.get(key) is not None:
                     val = citation_date(w)[:4] if key == "publication_year" else w.get(key)
                     counts[key] += 1
-                    counts[key+"_hits"] += str(row[key]) == str(val)
+                    if key == "doi":
+                        counts[key+"_hits"] += bool(norm_doi(val)) and norm_doi(row[key]) == norm_doi(val)
+                    else:
+                        counts[key+"_hits"] += str(row[key]) == str(val)
     result = {key: ratio(counts[key+"_hits"], counts[key]) for key in
               ("landmark", "holdout", "negative", "verification", "publication_year", "title", "doi")}
     result["relevance_among_labelled"] = ratio(sum(all(r["group"] != "negative" for r in rs)

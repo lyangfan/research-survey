@@ -14,9 +14,13 @@ python survey.py build examples/agent-science-mini --strict --offline --no-map
 
 打开 `examples/agent-science-mini/out/survey.html`。点开一条发现的证据，查看原文定位和发表状态。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
 
+## 检索和年份核对
+
+中文主题可补充英文排序词。寻找指定论文时，可追加标题、数字变体和文献类型查询。HTML 的文献表可按首次公开年份或引用年份分别筛选，分析时会列出跨年记录。详见[工作流](references/workflow.md)和[多领域测试方法与结果](benchmarks/README.md)。
+
 ## 让用户补充关键原文
 
-当摘要无法支持关键判断时，Agent 在初版中列出需要查阅的论文，直接提供 DOI、原文入口和待核对的问题。用户可以分批把有权分享的 PDF 发回对话，也可以稍后再补。首页的“补充全文”可复制 DOI、查看关联结论、下载 CSV。离线页面不会上传文件。
+当摘要无法支持关键判断时，Agent 在初版中列出需要查阅的论文，直接提供 DOI、原文入口和待核对的问题。用户可以分批把有权分享的 PDF 发回对话，也可以稍后再补。首页的“待补全文”可复制 DOI、查看关联结论、下载 CSV。公开入口与查询失败会分别列出，均不进入用户的下载清单。离线页面不会上传文件。
 
 ```bash
 python survey.py request DATA
@@ -24,6 +28,8 @@ python survey.py receive DATA --files one.pdf two.pdf
 # Agent 阅读原文并填写私有复核表
 python survey.py revise DATA --review DATA/.survey/fulltext/checked.json --offline --no-map
 ```
+
+允许外查时加 `request DATA --discover` 按 DOI 查公开入口。用户指定本地 Zotero 时，可用 `request DATA --zotero --offline` 只读检查附件。`receive --files` 支持文件夹。公开入口或预印本都需核实版本。
 
 PDF 解析可选用 Poppler `pdftotext` 或 `python -m pip install pypdf`。核实后另存修订版，可在证据卡片展开“全文复核”查看变化与 PDF 页码。[完整交互和复核表说明](references/fulltext.md)
 
@@ -194,7 +200,7 @@ python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-scie
 
 - Install as a skill: `git clone https://github.com/lyangfan/research-survey ~/.cursor/skills/research-survey-html` (or `~/.claude/skills/research-survey-html`; the folder name must equal the skill `name`).
 - Offline preview with Python 3.9+ and no dependencies using `python survey.py build examples/agent-science-mini --strict --offline --no-map`. Open `examples/agent-science-mini/out/survey.html`. Evidence links, comparison, local bookmarks, filtered exports, print styles and theme switching work offline.
-- See [workflow](references/workflow.md) for resumable plans, Zotero file import, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.
+- See [workflow](references/workflow.md) for resumable plans, Zotero file import and optional read-only local attachment matching, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.
 - No default time window: a time range is applied to searching/screening (and `meta.time_range`) only when the user explicitly asks for one; otherwise searches run without date filters and the report states that no time restriction was applied.
 - Landmark works (`"featured": true`) are always shown under their primary direction in the taxonomy tree (cross-tagged works only fill free slots, dashed; overflow becomes a clickable "+N" leaf); optional `portals.json` adds a data-portal section with link-liveness status from `check_urls.py`.
 - Core search and reporting use Python 3.9+ with the standard library. Screenshots need `playwright`. Optional [PDF follow-up](references/fulltext.md) uses Poppler or `pypdf` to prepare page checks for a separate revision. See [CHANGELOG.md](CHANGELOG.md).

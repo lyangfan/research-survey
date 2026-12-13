@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from urllib.parse import quote
 
+import access
 from common import DOI_RE, norm_arxiv, norm_doi, norm_title
 from publications import work_id, web_url
 
@@ -44,15 +45,20 @@ def targets(analysis):
                     yield f"{group}/{i}/{j}", item, ev
 
 
-def requested(works, analysis, config=None):
+def requested(works, analysis, config=None, hints=None, deferred=()):
     """An explicit shortlist overrides automatic ranking. Empty means no requests."""
     by_id = {work_id(w): w for w in works if w.get("verification") != "retracted"}
-    related = {}
+    related, primary, debated = {}, set(), set()
     for key, item, ev in targets(analysis):
         if ev["work"] in by_id:
             related.setdefault(ev["work"], []).append(item["text"])
+            if ev.get("stance") != "context":
+                primary.add(ev["work"])
+                if key.startswith("debates/"):
+                    debated.add(ev["work"])
     if config is None:
-        order = sorted(related, key=lambda k: (not by_id[k].get("featured"), -len(related[k])))
+        order = sorted((k for k in related if k in primary or by_id[k].get("featured")),
+                       key=lambda k: (k not in debated, not by_id[k].get("featured"), -len(related[k])))
         config = [dict(work=k) for k in order]
     if not isinstance(config, list):
         raise ValueError("fulltext_requests.json must be an array")
@@ -71,10 +77,20 @@ def requested(works, analysis, config=None):
         resolver = "https://doi.org/" + quote(doi, safe="/:;()") if doi else ""
         url = w.get("url") if web_url(w.get("url")) else resolver
         ax = norm_arxiv(w.get("arxiv"))
-        pre = w.get("preprint_url") or ("https://arxiv.org/abs/" + ax if ax else "")
+        pre = item.get("preprint") or w.get("preprint_url") or ("https://arxiv.org/abs/" + ax if ax else "")
         if not url:
             raise ValueError(f"No source link for {k}")
-        public = item.get("open_url", "")
+        force = item.get("force_request", False)
+        if not isinstance(force, bool):
+            raise ValueError("force_request must be boolean")
+        hint = (hints or {}).get(doi, "")
+        if isinstance(hint, dict):
+            pre = pre or hint.get("preprint", "")
+            hint = ""
+        pre = pre or next((u for u in w.get("oa_urls", []) if access.other_edition(w, u)), "")
+        public = item.get("open_url") or access.known_source(w) or hint
+        if access.other_edition(w, public):
+            pre, public = pre or public, ""
         if public and (not isinstance(public, str) or not web_url(public)):
             raise ValueError(f"Invalid public URL for {k}")
         question = item.get("question") or "核对原文的研究条件和结论边界"
@@ -82,14 +98,22 @@ def requested(works, analysis, config=None):
             raise ValueError("Expected a text question")
         rows.append(dict(work=k, title=w.get("title") or w["name"], doi=doi,
                          resolver=resolver, url=url, open_url=public, preprint=pre if web_url(pre) and pre != url else "",
-                         question=question, affects=list(dict.fromkeys(related[k]))))
+                         question=question, force_request=force,
+                         lookup_pending=doi in deferred and not public and not force,
+                         affects=list(dict.fromkeys(related[k]))))
     return rows
 
 
 def report_requests(root, works, analysis):
     """A published HTML only contains explicitly enabled public metadata."""
     path = Path(root)/"fulltext_requests.json"
-    return requested(works, analysis, load(path, []))
+    root = Path(root)
+    rows = requested(works, analysis, load(path, []), load(root/".survey/fulltext/sources.json", {}),
+                     load(root/".survey/fulltext/deferred.json", []))
+    state = load(root/".survey/fulltext/state.json", {})
+    if state.get("baseline") != fingerprint([works, analysis]):
+        state = {"received": {}}
+    return remaining(rows, state, local_texts(root))
 
 
 def csv_cell(v):
@@ -99,6 +123,12 @@ def csv_cell(v):
 def list_requests(root, rows, pending):
     out = root/"out"/"fulltext"
     out.mkdir(parents=True, exist_ok=True)
+    waiting = [r for r in rows if r.get("lookup_pending")]
+    write(out/"deferred.json", waiting)
+    rows = [r for r in rows if not r.get("lookup_pending")]
+    sources = [r for r in rows if r["open_url"] and not r["force_request"]]
+    rows = [r for r in rows if not r["open_url"] or r["force_request"]]
+    write(out/"sources.json", sources)
     write(out/"requests.json", rows)
     with (out/"requests.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
@@ -107,6 +137,10 @@ def list_requests(root, rows, pending):
             writer.writerow([i]+[csv_cell(r[k]) for k in ("work","title","doi","resolver","url","open_url","preprint","question")]
                             + [csv_cell(" / ".join(r["affects"]))])
     lines = [f"待补全文 {len(rows)} 篇，已收到待核实 {pending} 篇。"]
+    if waiting:
+        lines.append(f"另有 {len(waiting)} 篇入口查询未完成，稍后重试，暂时无需上传。")
+    if sources:
+        lines.append(f"另有 {len(sources)} 篇可先检查公开入口，暂时无需上传。")
     if rows:
         lines += ["", "优先考虑以下论文。有权限获取的 PDF 可以直接发到当前对话，无需改名。"
                   "只传一篇也可以，或回复“稍后补充”保留初版。请勿提供账号或密码。", ""]
@@ -116,7 +150,7 @@ def list_requests(root, rows, pending):
         if r["doi"]:
             links.insert(0, f"[DOI {r['doi']}]({r['resolver']})")
         if r["open_url"]:
-            links.append(f"[公开全文]({r['open_url']})")
+            links.append(f"[公开入口]({r['open_url']})")
         if r["preprint"]:
             links.append(f"[预印本]({r['preprint']})")
         lines += ["   " + " · ".join(links), ""]
@@ -326,7 +360,11 @@ def publish(root, result, changes, rows, args, invoke):
                 (tmp/"narrative").mkdir(exist_ok=True)
                 shutil.copy2(src, tmp/"narrative"/src.name)
         write(tmp/"analysis.json", result)
-        write(tmp/"fulltext_requests.json", [dict(work=r["work"], question=r["question"], open_url=r["open_url"]) for r in rows])
+        write(tmp/"fulltext_requests.json", [dict(work=r["work"], question=r["question"], open_url=r["open_url"],
+                                                    force_request=r["force_request"], preprint=r["preprint"]) for r in rows])
+        deferred = [r["doi"] for r in rows if r.get("lookup_pending")]
+        if deferred:
+            write(tmp/".survey/fulltext/deferred.json", deferred)
         write(tmp/"changes.json", changes)
         opts = ["--no-download"] if args.offline else []
         if args.no_map:
@@ -340,7 +378,31 @@ def publish(root, result, changes, rows, args, invoke):
     return stamp
 
 
+def local_texts(root):
+    local = {}
+    for k, name in load(root/"fulltext.json", {}).items():
+        path = (root/name).resolve()
+        if root.resolve() in path.parents and path.suffix.lower() in (".txt", ".md") and path.is_file() and path.stat().st_size:
+            local[k] = name
+    return local
+
+
+def expand_files(paths):
+    files = []
+    for path in paths or []:
+        if path.is_dir():
+            files.extend(p for p in sorted(path.iterdir()) if p.suffix.lower()==".pdf"
+                         and not p.is_symlink() and p.is_file())
+        else:
+            files.append(path)
+    return files
+
+
 def run(root, args, invoke):
+    if (args.discover or args.zotero) and args.action != "request":
+        raise ValueError("--discover and --zotero apply only to request")
+    if args.discover and args.offline:
+        raise ValueError("--discover requires online access")
     private = root/".survey"/"fulltext"
     works = load(root/"works.json", [])
     original = load(root/"analysis.json", {})
@@ -358,20 +420,34 @@ def run(root, args, invoke):
         if fingerprint(analysis) != state["analysis_hash"]:
             raise ValueError("missing or modified revision, keep earlier revisions intact")
     config = load(root/"fulltext_requests.json", None)
-    rows = requested(works, analysis, config)
-    local = {}
-    for k, name in load(root/"fulltext.json", {}).items():
-        path = (root/name).resolve()
-        if root in path.parents and path.suffix.lower() in (".txt", ".md") and path.is_file() and path.stat().st_size:
-            local[k] = name
+    hints = load(private/"sources.json", {})
+    deferred = set(load(private/"deferred.json", []))
+    rows = requested(works, analysis, config, hints, deferred)
+    local = local_texts(root)
     code = 0
+    if args.zotero:
+        matches = access.zotero_pdfs(remaining(rows, state, local))
+        for key, path in matches.items():
+            # Require independent agreement with the PDF itself, even for a unique attachment.
+            allowed = [r for r in rows if r["work"] == key]
+            code = max(code, receive([path], works, allowed, state, private, None))
+    if args.discover:
+        private.mkdir(parents=True, exist_ok=True)
+        found, failed, attempted = access.discover(remaining(rows, state, local), private/"lookups.tsv")
+        hints.update(found)
+        deferred = (deferred - attempted) | failed
+        if failed:
+            code = 2
+        write(private/"deferred.json", sorted(deferred))
+        write(private/"sources.json", hints)
+        rows = requested(works, analysis, config, hints, deferred)
     if args.action == "receive":
-        code = receive(args.files, works, rows, state, private, args.work)
+        code = receive(expand_files(args.files), works, rows, state, private, args.work)
     if args.action == "revise":
         if not args.review:
             raise ValueError("pass --review path/to/completed-form.json")
         analysis, changes = apply_review(analysis, load(args.review, {}), state, private)
-        rows = requested(works, analysis, config)
+        rows = requested(works, analysis, config, hints, deferred)
         state["latest"] = publish(root, analysis, changes, remaining(rows, state, local), args, invoke)
         state["analysis_hash"] = fingerprint(analysis)
         write(private/"state.json", state)

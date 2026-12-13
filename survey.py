@@ -17,7 +17,7 @@ import time
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from common import aliases, dedup_key, norm_doi, read_records, today, write_jsonl
-from library import import_records, passages, rank, suggestions
+from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
 from discovery import concept_queries, followup, link_edges
 from merge_dedup import merge
@@ -82,6 +82,25 @@ def query_args(q, mode):
         raise ValueError(f"invalid source/query: {src}")
     args = ["search_" + src] + {"arxiv": ["--query"], "crossref": ["title"],
                                 "pubmed": []}.get(src, ["search"])
+    if q.get("field"):
+        if q["field"] != "title" or src not in ("crossref", "pubmed", "europepmc"):
+            raise ValueError(f"field=title requires Crossref, PubMed or Europe PMC: {src}")
+        if src == "crossref":
+            args += ["--field","title"]
+        else:
+            words = term.replace('"', '').split()
+            def token(w):
+                return f'"{w}"[ti]' if src=="pubmed" else f'TITLE:"{w}"'
+            def word(w):
+                if (q.get("number_variants") and w.isascii() and w.isdigit()
+                        and 4<=len(w)<=9 and not w.startswith("0")):
+                    return f'({token(w)} OR {token(format(int(w), ","))})'
+                return token(w)
+            term = " AND ".join(word(w) for w in words)
+    if q.get("work_type"):
+        if src != "crossref":
+            raise ValueError("work_type requires Crossref")
+        args += ["--work-type",q["work_type"]]
     args += [term, "--rows" if src == "crossref" else "--max", str(n)]
     if src == "s2":
         if q.get("year"):
@@ -234,15 +253,34 @@ def combine(p, plan, partial):
         print("Prior decisions carried over by ID. Review screening.next.csv before replacing screening.csv.")
 
 
+def year_review(candidates):
+    """Retain year discrepancies as review items, never infer a citation year from a search filter."""
+    rows = []
+    for r in candidates:
+        fields = {"first_public": r.get("first_public_date") or r.get("date"),
+                  "online": r.get("published_online") or r.get("date_online") or r.get("date_epub"),
+                  "print": r.get("date_print"), "citation": r.get("publication_year")}
+        dates = {k: str(v) for k,v in fields.items() if v and str(v)[:4].isdigit()}
+        if len({d[:4] for d in dates.values()}) > 1:
+            rows.append(dict(key=dedup_key(r), title=r.get("title"), dates=dates))
+    return rows
+
+
 def analyze(p, plan, args):
     works = read(p/"works.json")
     candidates = read_records(p/"candidates.jsonl") if (p/"candidates.jsonl").exists() else works
     idx = Index(candidates)
-    query = args.query or plan["topic"]
+    years = year_review(candidates)
+    save(p/"out"/"year-review.json", years)
+    if years:
+        print(len(years), "cross-year records. Check first public and citation years in out/year-review.json.")
+    query = args.query or ranking_query(plan)
     vectors = read(args.vectors) if args.vectors else None
-    ranked = rank(candidates, query, vectors)
+    focus = plan.get("ranking_focus", "topic")
+    ranked = rank(candidates, query, vectors, focus=focus)
+    model = "embedding" if vectors else "tfidf-title" if focus == "title" else "tfidf"
     save(p/"out"/"ranking.json", [dict(key=dedup_key(r), title=r.get("title"), score=round(score, 5),
-                                      model="embedding" if vectors else "tfidf") for score, r in ranked])
+                                      model=model) for score, r in ranked])
     suggestions_list = suggestions(candidates, plan["queries"])
     save(p/"out"/"suggestions.json", suggestions_list)
     files = pools(p, plan, partial=True) if plan["queries"] and (p/".survey"/"queries").exists() else []
@@ -260,11 +298,14 @@ def analyze(p, plan, args):
     elif (p/"out"/"flow.json").is_file():
         (p/"out"/"flow.json").unlink()
     review = []
+    analysis = read(p/"analysis.json", {})
+    key_evidence = {e.get("work") for group in ("claims","debates","gaps") for c in analysis.get(group,[])
+                    for e in c.get("evidence",[]) if e.get("stance","support") != "context"}
     for w in works:
         j, how = idx.find(w)
         candidate = candidates[j] if j is not None else {}
         review.append(dict(work=work_id(w), title=w.get("title"), priority="full_text" if (
-            w.get("featured") or plan["mode"] == "deep") else "abstract", matched_by=how,
+            w.get("featured") or plan["mode"] == "deep" or work_id(w) in key_evidence) else "abstract", matched_by=how,
             abstract=candidate.get("abstract", ""), url=w.get("url"), alerts=candidate.get("review_alerts", [])))
     texts = read(p/"fulltext.json", {})
     for entry in review:
@@ -359,7 +400,9 @@ def main():
     parser.add_argument("--no-map", action="store_true")
     parser.add_argument("--world", type=Path)
     parser.add_argument("--screened", default="screening.csv")
-    parser.add_argument("--files", nargs="+", type=Path, help="local PDFs for receive")
+    parser.add_argument("--discover", action="store_true", help="request: look up public DOI access hints in Europe PMC")
+    parser.add_argument("--zotero", action="store_true", help="request: match local PDF attachments via Zotero Desktop")
+    parser.add_argument("--files", nargs="+", type=Path, help="files or local folders of PDFs for receive")
     parser.add_argument("--work", help="manual work ID for a single verified PDF")
     parser.add_argument("--review", type=Path, help="completed private review form for revise")
     args = parser.parse_args()

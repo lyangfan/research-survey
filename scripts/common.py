@@ -9,6 +9,7 @@ from pathlib import Path
 import os
 import re
 import sys
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -101,10 +102,13 @@ def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40,
                     continue
                 log("[http] deadline reached, giving up")
             raise
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (urllib.error.URLError, TimeoutError, socket.timeout) as e:
             last = e
             if i < retries and _sleep_or_give_up(backoff * (2 ** i)):
                 continue
+            # On Python 3.9 socket.timeout is distinct from TimeoutError.
+            if isinstance(e, socket.timeout):
+                raise TimeoutError("HTTP read timeout") from e
             raise
     raise last
 
@@ -164,7 +168,10 @@ def norm_doi(s):
     if not s:
         return ""
     m = DOI_RE.search(str(s))
-    return m.group(1).rstrip(".,;)").lower() if m else ""
+    doi = m.group(1).rstrip(".,;").lower() if m else ""
+    while doi.endswith(")") and doi.count(")") > doi.count("("):
+        doi = doi[:-1].rstrip(".,;")
+    return doi
 
 
 def is_preprint_doi(doi):
@@ -280,12 +287,35 @@ def norm_title(s):
     return "".join(c for c in (s or "").casefold() if c.isalnum())
 
 
+# In near-identical atlas titles a single species word can distinguish two studies.
+# This only vetoes fuzzy links, never an explicit version or identifier link.
+_TAXA = {
+    "guinea pig": ("guinea pig", "guinea pigs", "cavia porcellus"),
+    "pig": ("pig", "pigs", "porcine", "swine", "sus scrofa", "pigGTEx"),
+    "cattle": ("cattle", "cow", "cows", "bovine", "bos taurus", "cattleGTEx"),
+    "human": ("human", "humans", "homo sapiens"),
+    "mouse": ("mouse", "mice", "murine", "mus musculus"),
+    "rat": ("rat", "rats", "rattus norvegicus"),
+    "rice": ("rice", "oryza sativa"), "maize": ("maize", "zea mays"),
+    "chicken": ("chicken", "chickens", "gallus gallus"),
+    "sheep": ("sheep", "ovine", "ovis aries"),
+}
+_TAXON_WORDS = {word.casefold(): taxon for taxon, words in _TAXA.items() for word in words}
+_TAXON = re.compile(r"\b(?:" + "|".join(map(re.escape, _TAXON_WORDS)) + r")\b", re.I)
+
+
+def distinct_taxa(left, right):
+    a = {_TAXON_WORDS[x.casefold()] for x in _TAXON.findall(left or "")}
+    b = {_TAXON_WORDS[x.casefold()] for x in _TAXON.findall(right or "")}
+    return bool(a and b and a != b)
+
+
 def surname_key(name):
     """Accent-free lower-case surname for fuzzy author matching ("Avsec Ž", "Avsec, Z.", "Žiga Avsec" -> "avsec")."""
     import unicodedata
     s = author_surname(name)
     s = unicodedata.normalize("NFKD", s)
-    return re.sub(r"[^a-z]", "", "".join(c for c in s if not unicodedata.combining(c)).lower())
+    return "".join(c for c in s.casefold() if c.isalpha() and not unicodedata.combining(c))
 
 
 def norm_pmid(value):
@@ -318,10 +348,12 @@ def aliases(rec):
 def conflicting_ids(a, b):
     """Keep different authoritative identifiers separate pending review."""
     aa, bb = aliases(a), aliases(b)
-    if aa & bb:
-        return False
-    return any(any(k.startswith(p) for k in aa) and any(k.startswith(p) for k in bb)
-               for p in ("doi:", "arxiv:", "pmid:"))
+    for prefix in ("doi:", "arxiv:", "pmid:"):
+        left = {k for k in aa if k.startswith(prefix)}
+        right = {k for k in bb if k.startswith(prefix)}
+        if left and right and left.isdisjoint(right):
+            return True
+    return False
 
 
 def dedup_key(rec):
@@ -372,6 +404,7 @@ def _write_log(path, source, query, hits, retrieved, out, extra):
         if new:
             f.write("time\tsource\tquery\thits\tretrieved\tout\textra\n")
         ex = " ".join(f"{k}={v}" for k, v in extra.items() if v not in (None, ""))
+        ex = re.sub(r"[\r\n\t]+", " ", ex)
         f.write("\t".join(str(x if x is not None else "") for x in (
             time.strftime("%Y-%m-%d %H:%M:%S%z"), source, str(query).replace("\t", " ").replace("\n", " "),
             hits, retrieved, out or "-", ex)) + "\n")
