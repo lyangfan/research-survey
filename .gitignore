@@ -1,5 +1,7 @@
 # build artefacts
 scripts/.cache/
+.survey/
+output/playwright/
 out/
 examples/*/survey.html
 examples/*/screens/

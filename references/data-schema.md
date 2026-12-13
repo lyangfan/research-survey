@@ -1,10 +1,11 @@
 # 数据格式（Data schema）
 
-一个综述 = 一个数据文件夹。`scripts/build.py <data_dir> -o survey.html` 读取以下文件；除 `meta.json` 外都可缺省（缺省的板块自动隐藏，章节编号与目录自动重排）。完整示例见 `examples/agent-science-mini/`。
+每份综述使用独立的数据文件夹。以下说明适用于普通构建。严格构建另需代表作和证据，详见下文。`scripts/build.py <data_dir> -o survey.html` 读取以下文件；除 `meta.json` 外都可缺省（缺省的板块自动隐藏，章节编号与目录自动重排）。完整示例见 `examples/agent-science-mini/`。
 
 ```
 <data_dir>/
   meta.json          标题、时间范围（仅用户指定时）、方向（taxonomy）、阶段、颜色、地图设置……
+  analysis.json      发现、争议、研究空白和证据来源
   works.json         代表性工作（论文/预印本/博客/产品）
   teams.json         团队/机构
   timeline.json      时间轴事件
@@ -133,3 +134,35 @@
 ## 候选记录（JSONL，检索脚本的输出）
 
 `{source,title,authors,date,venue,doi,arxiv,pmid,url,abstract,citations,checked,...}` —— 生命科学脚本另有 `affiliation`、`country_guess`（仅提示，需人工确认）、`mesh`、`date_print`/`date_epub`；`merge_dedup.py` 合并后再加 `sources`、`status_guess`、`venue_guess`、`found_via`，以及预印本合并字段 `preprint_doi`/`preprint_url`/`preprint_date`/`preprint_server`/`preprint_dois`/`link_method`（疑似未合并的在 `possible_published`）。Crossref 记录有 `is_preprint_of`/`has_preprint`，bioRxiv `doi` 模式有 `date_v1`/`date_latest`/`versions`/`published`，Europe PMC 有 `published_pmid`/`preprint_epmc_ids`，`snowball.py` 输出有 `seeds`/`seed_count`，OpenAlex 的 Crossref 回退记录有 `fallback_for`。
+
+## 核查与引用字段
+
+旧数据可按原格式普通构建。`survey.py check DATA --strict` 用于交付前检查。严格模式要求非空的代表作、来源记录、作者、贡献、核查日期、明确状态和至少一条有依据的发现。相关命令见[完整流程](workflow.md)。
+
+- `id` 建议为稳定的字符串。未提供时使用去重键，补录 DOI 时键可能改变。`cites` 和 `builds_on` 分别是引用和方法继承的目标 ID 列表，`datasets` 是数据集名列表。核对 `out/citation-proposals.json` 后才写入成稿。比较视图可填写 `method`、`requirements`、`strengths`、`limitations`、`use_case` 和 `conditions`。
+- `date` 与 `first_public_date` 同义，同时存在时须一致。`preprint_date` 取 v1，`published_online` 取正式版在线日期。`publication_year` 使用所引用版本的年份，例如预印本 2024 年首发、会议 2025 年收录，时间轴用 2024 年，引用会议版用 2025 年。`retrieved_at` 记录获取时间。`checked` 或 `checked_at` 是复核日期，精确到日。草稿中的待办提示应在实际核查后处理。
+- `verification` 可以是 `published_verified`、`accepted_verified`、`preprint`、`reported`、`unverified`、`corrected` 或 `retracted`。正式发表或录用需 `peer: true` 并提供 `verification_url`。勘误、撤稿也要附核实链接。撤稿不得支持结论。`review_alerts` 提示勘误等风险，复核结果记入 `alert_resolution`。待核实条目不能直接通过严格构建。
+
+## analysis.json
+
+```json
+{
+  "claims": [{
+    "text": "该基准考察竞赛任务的完成情况",
+    "summary": "解释任务范围与结果适用条件。",
+    "evidence": [{
+      "work": "mle",
+      "finding": "基准采用 Kaggle 竞赛任务。",
+      "locator": "Abstract",
+      "level": "abstract",
+      "stance": "support"
+    }]
+  }],
+  "debates": [],
+  "gaps": []
+}
+```
+
+`work` 引用 `works.json` 中的工作。`level` 取 `metadata`、`abstract`、`full_text`、`official`，`locator` 记录摘要、段落、图表或页码。`url` 可直接定位原文，缺省时使用文献链接。`stance` 取 `support`、`challenge` 或 `context`。争议与空白使用相同结构，争议须有支持和质疑两种证据。可补充 `conditions`、`risk`、`resources`、`limitations`、`next_step`。详见[示例](../examples/agent-science-mini/analysis.json)。
+
+选填 `flow`，复核 `out/flow.json` 中的 `retrieved`、`unique`、`screened`、`excluded`、`included`、`pending`、`unexplained` 和 `incomplete`。来源未完成、筛选未决或缺排除理由时先补查。无法恢复历史检索记录时省略该对象并说明局限。

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `survey.py` for reproducible multi-source plans, local library import, resumable requests, screening, audit, ranking, review of changes, and evaluation. The original script entry points remain available.
+- Track the first public date separately from the citation year. Preserve linked identifiers and explicitly verified status. Strengthen saturation checks and flag incomplete results.
+- Add an offline responsive reader with evidence panels, curated graphs, comparisons, bookmarks, filtered exports, theme and interface language switches, and print styles.
+- Refresh the ten-work example. Add offline regression tests, a browser test suite, small benchmark fixtures, and a Python 3.9 / 3.13 CI matrix.
+
 ## 2026-10-22 · works table shows the full title
 
 - The works column and the country-panel work list render `title` when it is non-empty, and `name` only when `title` is empty. Long titles wrap. Status tags wrap and are not clipped. `screenshot.py` fails when the column text is not that label, or when a status tag is clipped.

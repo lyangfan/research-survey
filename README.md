@@ -1,21 +1,57 @@
-# research-survey-html · 研究领域调研 → 交互式 HTML 综述
+# research-survey-html · 从文献检索到交互式综述
 
-一个**通用、可复用**的 Agent Skill + 独立 Python 流水线：把“某个研究方向的进展”做成一份**可核查、可交互、离线可用**的单文件 HTML 综述，并配套一套**如何查文献**的方法（多数据源检索式、API 用法与限速、**不只靠关键词的多策略检索**——必收清单、具名方法/工具检索、引文滚雪球、门户与仓库挖掘、召回率与饱和度检查——去重与预印本合并、发表状态标注、核查规则、导出到 Zotero）。
+把一个研究问题整理成**能逐条查证的离线 HTML 报告**。既可以作为 Agent Skill 使用，也可以通过 Python 命令行分步执行。
 
-![preview](docs/preview.png)
+![AI 智能体与自主科学发现，10 篇代表作示例](docs/preview.png)
 
-*示例（`examples/agent-science-mini`，10 篇真实代表作）构建结果的首屏截图。*
+## 打开第一份报告
 
-生成的报告包含：吸顶目录 · 执行摘要 · 范围与方法 · 发展路径时间轴（阶段/类别筛选 + 按半年×方向柱状图）· 方向分类树图 · 可筛选/搜索/排序的代表作表（同行评审 vs 预印本）· 团队卡片 · 世界热力图（点击国家看团队与代表作）· 数据门户与资源（链接存活状态）· 开源仓库 Stars/活跃度图表与详情表 · 挑战与趋势 · 注意事项 · 自动汇总的参考文献。
+在仓库根目录使用 Python 3.9+。以下命令只需要标准库，不联网。
+
+```bash
+python survey.py build examples/agent-science-mini --strict --offline --no-map
+```
+
+打开 `examples/agent-science-mini/out/survey.html`。点开一条发现的证据，查看原文定位和发表状态。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
+
+## 开始自己的调研
+
+```bash
+python survey.py init my-survey --topic "single-cell foundation models" --domain life --mode standard
+# 在 my-survey 内填写方向、检索式、种子和事先列好的 must_include.tsv
+python survey.py verify my-survey
+python survey.py run my-survey --rounds 1
+# 在 screening.csv 逐条填写 include、dirs、featured 与排除理由
+python survey.py draft my-survey
+# 核查草稿的作者、日期、状态和贡献，整理为 works.json
+python survey.py analyze my-survey
+python survey.py audit my-survey
+# 根据原文和审计结果填写 analysis.json 与 narrative/
+python survey.py build my-survey --strict
+```
+
+[完整流程与检索计划](references/workflow.md) · [数据格式](references/data-schema.md) · [质量检查](references/quality-checklist.md) · [评测样本](benchmarks/)
+
+- **按目的选择模式**。`quick`、`standard`、`deep`、`methods`、`discovery`、`update` 分别适用于快速了解、常规综述、深入阅读、方法选择、寻找研究问题与更新。默认没有时间限制。
+- **从不同入口发现文献**。支持多库检索、概念扩展、引文追踪、仓库与门户线索、Zotero 导出的 CSL JSON 和 RIS。查询可断点续跑，异常或降级结果单独标记。标题与摘要可用 TF-IDF 或自备向量排序。
+- **保留判断依据**。首发日期和正式引用年份分别记录。每条发现可关联多篇证据，争议同时列出支持与质疑。严格模式检查来源、定位、状态和引用关系。原文解读和纳入决定仍需核查。
+- **复查结果**。`audit` 按来源和方向检查覆盖与连续检索轮次。`update` 将新候选、元数据变化和受影响的结论写入独立审阅页，保留已审定报告。`benchmark` 可使用独立标注集评测。
+
+已有数据目录可以直接执行 `python survey.py analyze 目录` 或 `python survey.py build 目录`。参照[示例](examples/agent-science-mini/)补齐核查状态、引用年份和证据后再使用 `--strict`。如需重跑检索或更新，请根据当时的检索记录补建 `plan.json`。
 
 ## 目录结构
 
 ```
 SKILL.md                  Agent Skill 主文件（中文流程）
+survey.py                 计划、检索、筛选、审计、分析、更新、评测和构建的统一入口
+benchmarks/               五组小型回归样本
+tests/                    标准库单元测试与 Playwright 交互测试
 references/               详细说明：查文献、数据格式、分类与国家口径、仓库核查、构建与截图、检查清单
 scripts/
   build.py                数据目录 -> 单个自包含 HTML（内联 ECharts + 地图 + 数据）
-  template.html           页面模板（CSS + ECharts 交互）
+  template.html           页面骨架与 ECharts 交互
+  reader.css  reader.js   视觉主题、证据详情、图谱、比较与筛选导出
+  discovery.py  library.py  publications.py  audit.py  benchmark.py
   screenshot.py           Playwright 截图与渲染检查（自带/缓存/系统浏览器，找不到自动安装；截全部板块并分段）
   search_arxiv.py  search_s2.py  search_openalex.py  search_crossref.py
   search_biorxiv.py  search_pubmed.py  search_europepmc.py
@@ -34,6 +70,8 @@ CHANGELOG.md
 技能文件夹名必须与 `SKILL.md` 中的 `name` 一致（`research-survey-html`）：
 
 ```bash
+# Codex（全局）
+git clone https://github.com/lyangfan/research-survey ~/.agents/skills/research-survey-html
 # Cursor（全局）
 git clone https://github.com/lyangfan/research-survey ~/.cursor/skills/research-survey-html
 # Claude Code（全局）
@@ -44,7 +82,7 @@ git clone https://github.com/lyangfan/research-survey .cursor/skills/research-su
 
 然后直接对 Agent 说，例如：“帮我调研 2023 年以来单细胞基础模型的进展，做成交互式 HTML 报告，并导出 Zotero 可导入的参考文献”。Agent 会按 `SKILL.md` 先确认范围，再检索、核查、整理数据并构建、截图验证。技能**不设默认时间范围**：只有你明确说了时间范围（如上例的“2023 年以来”），检索和筛选才会按它限定；不说就不加任何时间限制。
 
-## 用法二：独立流水线
+## 单独调用底层脚本
 
 ```bash
 git clone https://github.com/lyangfan/research-survey && cd research-survey
@@ -58,11 +96,11 @@ python scripts/export_bibtex.py examples/agent-science-mini --out out/references
 # 2) 自己的主题：检索 -> 去重筛选 -> 填数据 -> 构建
 #    日期参数（--from/--to、--year）都是可选的，不传就不做日期过滤；下面的日期只是“用户指定了 2023 年以来”时的写法
 export SURVEY_MAILTO=you@example.org S2_API_KEY=... OPENALEX_API_KEY=... GITHUB_TOKEN=...   # 均可选，但强烈建议
+export SURVEY_QUERY_LOG=search_log.tsv
 python scripts/search_arxiv.py --query 'abs:"foundation model" AND abs:"single-cell"' --from 2023-01-01 --max 300 --out cand_arxiv.jsonl
 python scripts/search_s2.py search "single-cell foundation model" --year 2023- --max 300 --out cand_s2.jsonl
 python scripts/search_europepmc.py search '"single-cell" AND "foundation model"' --preprints --from 2023-01-01 --out cand_ppr.jsonl   # bioRxiv/medRxiv 关键词检索
-#    生命科学主题：PubMed（按相关性分页 + 摘要 + 总命中数）与 Europe PMC；先设检索日志
-export SURVEY_QUERY_LOG=search_log.tsv
+#    生命科学主题：PubMed（按相关性分页 + 摘要 + 总命中数）与 Europe PMC
 python scripts/search_pubmed.py '"single-cell"[tiab] AND "foundation model"[tiab]' --from 2023/01/01 --max 500 --out cand_pm.jsonl
 #    不要只靠关键词：先写必收清单并核实，再做具名检索、滚雪球、仓库挖掘，最后量化召回率（references/literature-search.md §1b）
 python scripts/recall_check.py verify must_include.tsv --out must_verified.tsv --jsonl cand_must.jsonl
@@ -71,9 +109,10 @@ python scripts/snowball.py refs 10.1038/s41592-024-02201-0 --out sb_refs.jsonl  
 python scripts/snowball.py repo-cites bowang-lab/scGPT --out sb_repo.jsonl
 python scripts/merge_dedup.py cand_*.jsonl name_*.jsonl sb_*.jsonl --found-via 'name_*=name' --out candidates.jsonl --csv screening.csv
 python scripts/recall_check.py recall --must must_verified.tsv --pool keyword='cand_pm.jsonl,cand_ppr.jsonl' --pool names='name_*.jsonl' --pool snowball='sb_*.jsonl'
-#   在 screening.csv 里填 include=1 和 dirs（第一个为主方向），然后：
+#   在 screening.csv 里填 include=1 和 dirs（第一个为主方向），然后初始化一个空项目
+python survey.py init my-survey --topic "single-cell foundation models" --domain life
 python scripts/merge_dedup.py candidates.jsonl --screened screening.csv --works-draft my-survey/works_draft.json
-#   复制 examples/agent-science-mini 为 my-survey，补全 meta/works/teams/timeline/repos/narrative
+#   参考 examples/agent-science-mini 核实草稿，补全 meta/works/analysis/teams/timeline/repos/narrative
 python scripts/github_repos.py my-survey/repos.json                 # 追加单个仓库：--add owner/name --dirs KEY --what "…"
 python scripts/check_urls.py my-survey --only portals --write        # 可选：数据门户链接存活检查
 python scripts/build.py my-survey --check && python scripts/build.py my-survey -o out/my-survey.html
@@ -88,6 +127,7 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 |---|---|
 | `meta.json` | `title`、`check_date`、`time_range`（可选，仅用户指定时间范围时填写）、`directions[{key,name,en,short,color,summary,challenges, repo_expected, no_repo_reason, resources}]`（湿实验等无代码方向设 `repo_expected: false`）、`phases`、`event_categories`、`map{resolution,merge}`、`extra_refs` |
 | `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（里程碑，在主方向的树枝上必显示）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
+| `analysis.json` | `claims`、`debates`、`gaps` 与对应的证据列表，选填 `flow`，使用 `works[].id` 引用每篇工作 |
 | `teams.json` | `name`、`country`、`region`、`type`、`dirs[]`、`works`、`progress`(1–4)、`ach` |
 | `timeline.json` | `date`、`phase`、`cat`、`title`、`desc`、`url` |
 | `repos.json` | 手写 `repo`、`cat`、`dirs`（可选）、`what`、`arch`、`run`、`deps`、`lim`、`license_note`、`stable`；抓取 `stars`、`forks`、`license`、`last_commit`、`release`、`archived` |
@@ -115,6 +155,15 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 
 导出：`export_bibtex.py` 生成 `.bib`、`.ris`（方向键作为 Zotero 标签）和 `zotero_identifiers.txt`（粘贴到 Zotero“魔棒”获取最完整元数据）。作者名支持 PubMed 格式（“Smith AB”），联盟作者（“GTEx Consortium”）导出为单个机构作者 `{GTEx Consortium}`。
 
+## 运行测试
+
+```bash
+python -m unittest discover -s tests -v
+python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-science.json
+```
+
+未安装 Playwright 时跳过浏览器交互测试。完整测试需要安装 `requirements.txt` 和 Chromium。CI 覆盖 Python 3.9、3.13 和离线示例构建。随附样本仅用于回归检查，领域召回率需要独立留出集。
+
 更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证与第三方组件
@@ -131,7 +180,8 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 **research-survey-html** is a topic-agnostic agent skill (SKILL.md, Cursor / Claude Code style) plus a small Python pipeline for producing a comprehensive literature/field survey as a **single self-contained, offline, interactive HTML report** (sticky TOC, timeline, taxonomy tree, filterable works table, team cards, clickable world heatmap, GitHub repo charts, references). It also documents *how to search the literature*, with domain-aware source sets (life sciences: PubMed + Europe PMC + bioRxiv/medRxiv + consortium portals; CS/AI: arXiv + Semantic Scholar + DBLP/OpenReview; others: OpenAlex/Crossref): query design and keyword expansion; arXiv (1 req / 3 s, 429 fallback), Semantic Scholar (graceful 429 degradation), OpenAlex (API key since Feb 2026), Crossref, bioRxiv/medRxiv (10.1101 and 10.64898 DOIs), PubMed (paging, abstracts, hit counts), Europe PMC, DBLP, OpenReview, Hugging Face Papers; a reproducible query log (searches) plus a separate lookup log (DOI verification); a **mandatory multi-strategy retrieval procedure** so a survey never relies on keyword search alone — a must-include list written before searching and verified against Crossref/Europe PMC, tool/method/dataset-name queries per direction, backward/forward citation snowballing (`snowball.py`: Europe PMC and Crossref keyless, then S2/OpenAlex), harvesting DOIs from consortium publication pages and GitHub "cite us" sections, recall of each strategy against the must-include list, per-direction saturation and a `found_via` provenance field (`recall_check.py`); DOI/arXiv de-duplication with preprint→journal linking; peer-review status labelling; verification rules; and BibTeX/RIS export for Zotero.
 
 - Install as a skill: `git clone https://github.com/lyangfan/research-survey ~/.cursor/skills/research-survey-html` (or `~/.claude/skills/research-survey-html`; the folder name must equal the skill `name`).
-- Standalone: `python scripts/build.py examples/agent-science-mini -o out/demo.html && python scripts/screenshot.py out/demo.html --outdir out/screens`.
+- Offline preview with Python 3.9+ and no dependencies using `python survey.py build examples/agent-science-mini --strict --offline --no-map`. Open `examples/agent-science-mini/out/survey.html`. Evidence links, comparison, local bookmarks, filtered exports, print styles and theme switching work offline.
+- See [workflow](references/workflow.md) for resumable plans, Zotero file import, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.
 - No default time window: a time range is applied to searching/screening (and `meta.time_range`) only when the user explicitly asks for one; otherwise searches run without date filters and the report states that no time restriction was applied.
 - Landmark works (`"featured": true`) are always shown under their primary direction in the taxonomy tree (cross-tagged works only fill free slots, dashed; overflow becomes a clickable "+N" leaf); optional `portals.json` adds a data-portal section with link-liveness status from `check_urls.py`.
 - Only the screenshot step needs a dependency (`playwright`; bundled, cached or system Chromium is used and Chromium is installed automatically if none is found); everything else is standard-library Python 3.9+. See [CHANGELOG.md](CHANGELOG.md).

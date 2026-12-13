@@ -1,0 +1,87 @@
+# 可复现的调研流程
+
+`survey.py` 负责保存和执行检索计划、筛选、核查、评测与构建。领域边界、纳入标准、研究争议和证据解释由阅读原文的 Agent 或研究者决定。工具不会凭摘要自动替人确认论文状态。
+
+## 五分钟体验
+
+```bash
+python survey.py build examples/agent-science-mini --strict --offline --no-map
+python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-science.json
+```
+
+打开 `examples/agent-science-mini/out/survey.html`。点击发现下的文献标记，查看证据层级、定位与核查来源。键入 `/` 搜索。勾选两篇以上文献进行对比。右上角可切换界面语言及明暗模式，正文保持原语言。收藏存储在浏览器本地，浏览器禁用本地存储时只在当前页面生效。导出使用全部匹配结果，即使表格只加载了前 120 条。
+
+## 选择模式
+
+| mode | 单次默认取回上限 | Agent 的侧重点 |
+|---|---:|---|
+| quick | 50 | 概念、奠基工作、未覆盖部分 |
+| standard | 200 | 全部纳入项读摘要，里程碑和关键结论读可获得的全文 |
+| deep | 500 | 尽可能获取全文，逐条标明缺失情况与不确定性 |
+| methods | 250 | 适用场景、实验可比性、资源与复现条件 |
+| discovery | 300 | 矛盾证据、未解问题、最接近工作与可行性 |
+| update | 200 | 既有问题、版本与结论变化，保留原稿 |
+
+表中上限用于单次查询。总量由查询数与数据源决定。未指定时间范围时不加日期过滤。脚本不会把调用检索成功等同于阅读或核验成功。
+
+## 从新主题开始
+
+```bash
+python survey.py init survey-data --topic "single-cell foundation models" --domain life --mode standard
+# 编辑 plan.json、meta.json 和 must_include.tsv
+python survey.py verify survey-data
+python survey.py run survey-data --rounds 1
+# 填写 screening.csv 的 include、dirs、featured 和排除理由 reason
+python survey.py audit survey-data
+python survey.py draft survey-data
+# 审核 works_draft.json，将审定的数据整理为 works.json，补齐方向与来源
+python survey.py analyze survey-data
+# 根据阅读材料编写 analysis.json 和 narrative/*.html
+python survey.py check survey-data --strict
+python survey.py build survey-data --strict
+```
+
+`run` 依次执行 `search`、`merge`、`analyze`。有某一步需要修改时可单独运行。`verify` 核对事先写好的必收清单，保留失败项，复查不匹配的 DOI。若暂未整理清单，可以先探索候选，但不能将事后编写的清单当成独立评测集。
+
+`init` 只接受空目录。学科参数 `life`、`cs`、`general` 各提供一份起始计划。可按 [检索手册](literature-search.md) 调整各库语法。
+
+```json
+{
+  "topic": "single-cell foundation models",
+  "mode": "standard",
+  "concepts": [["single-cell", "single cell"], ["foundation model", "pretrained model"]],
+  "sources": ["pubmed", "europepmc"],
+  "queries": [
+    {"source":"europepmc","query":"TITLE:scGPT","strategy":"name","round":"named","direction":"MODEL","max":25},
+    {"source":"refs","seeds":["10.1038/s41592-024-02201-0"],"strategy":"snowball:refs","round":"reviews"},
+    {"source":"repo-cites","seeds":["bowang-lab/scGPT"],"strategy":"repo-cite","round":"repositories"}
+  ]
+}
+```
+
+- `concepts` 可选。同一组为同义词，组间为不同概念。按 `sources` 生成多组查询。`queries` 也可直接指定 `pubmed / europepmc / s2 / arxiv / openalex / crossref` 的检索式，以及 `refs / cites / page-ids / repo-cites` 的种子。检索方式由 `strategy` 标记。使用 `round` 区分轮次，`direction` 标明单一目标方向。先按实际执行顺序排列查询。
+- 对明确的时间范围，使用各库支持的 `from/to` 或 S2 的 `year`，同时填写 `meta.time_range`。具名检索与引文扩展可能返回窗口外记录，按首发日期筛选。严格构建拒绝范围外代表作。
+- 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，从相关候选挑选术语、引文种子和 PubMed 作者/机构。追加的查询保存在计划中。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。
+- `.survey/queries` 保存候选与逐条状态，`.survey/pages` 缓存已完成的 GET。`search` 跳过完整且内容指纹一致的输出，重试失败的查询。使用 `--refresh` 开新一轮，避免复用旧页面。`partial/failed` 返回 2，必须在报告中披露。`merge --allow-partial` 只供探索。审计拒绝不完整结果。`empty` 是已完成且零命中，未知来源的空文件不算有效轮次。
+- `audit` 自动生成 `out/recall.md`、`recall.tsv`、`saturation.md` 和 `coverage.md`，各自需要已核实清单、筛选表、成稿。人工补入的候选不能计为独立检索命中。连续两轮有效检索各自新增比例低于 5% 且至少有 5 篇相关论文才标记饱和。重复文件、缺失文件和失败轮次中断连续计数。
+- 再次合并会保留原表并把按 ID 继承决策的新表写入 `screening.next.csv`。核对后替换原表或传入 `--screened screening.next.csv`。`include` 填 1、0、空白分别表示纳入、排除、待审。检查 `out/flow.json` 的未审记录与缺少排除理由的记录，确认计数后可写入 `analysis.json` 的 `flow`。样本展示与全量检索分开说明。
+- 每次网络调用使用底层脚本的限速、重试和日志。`SURVEY_HTTP_DEADLINE` 可设单次请求重试预算（秒）。不要提交缓存、全文或敏感项目内容。
+
+## 本地资料、语义检索与阅读
+
+Zotero、中文数据库和其他文献管理软件可导出 CSL JSON 或 RIS。在 `queries` 加入 `{"source":"local","file":"zotero.json"}` 或 `{"source":"local","file":"papers.ris"}`。也接受统一 JSONL 格式。只有本地导入的计划可通过 `run --offline` 完全离线执行。导回 Zotero 使用 `out/references.bib`、`out/references.ris` 或标识符列表。无需写入在线文献库。
+
+`analyze` 默认按标题和摘要的 TF-IDF 余弦相似度排序，输出 `out/ranking.json`。如已在本地生成语义向量，使用 `--vectors vectors.json`。键 `query` 对应查询向量，其他键采用 `screening.csv` 的 key，所有向量须来自同一模型且维度一致。只有有向量的条目参与向量排序。
+
+`out/reading-list.json` 标记全文阅读优先级。可在项目内的 `fulltext.json` 将工作 ID 映射至有权使用的本地 TXT/Markdown 文件，例如 `{"mle":"texts/mle.md"}`。`analyze --query "evaluation protocol"` 提供候选段落位置与短预览以便回查。证据记录仍需核对上下文、版本、样本和实验条件。全文、向量与阅读清单不会自动打入网页。
+
+## 更新与评测
+
+```bash
+python survey.py update survey-data --resources
+python survey.py benchmark survey-data --gold independent.json --dataset works.json
+```
+
+更新按当前计划重新检索，在 `out/updates/<时间>/` 写入候选、上次审定数据副本、`changes.json` 和 `review.html`。`--resources` 只刷新副本里的仓库和门户。`--offline` 使用已完整缓存的查询结果，不刷新外部资源。检查新工作、关联正式版、撤稿或勘误信号、元数据变化与受影响结论。某条上次的工作本轮未检出时，先调查检索差异。确认后调整项目文件再构建，更新不会直接覆盖正式版。
+
+`benchmarks/` 下五个小样本用来检查已知标识符和引用年份。对真实评测，事先由领域专家独立准备 `gold.json`，每项至少含 DOI、PMID、arXiv 或稳定 ID 之一。`group` 分为 `landmark`、`holdout`、`negative`。可提供 `title`、`verification`、`publication_year` 作逐项核对。每项研究仅标一行。保留集不用于构造检索式或挑种子。检索评估使用独立的原始检索结果，避免包含手工添加或必收清单的候选。`out/benchmark.json` 的空分母显示 null。标签覆盖率、关联证据比例和潜在误合并仅作诊断，证据是否支持论断仍需复核。

@@ -102,7 +102,7 @@
        --round 'r2-names@PLEIO;MR=name_pleio_*.jsonl,name_mr_*.jsonl' --round r3-refs='sb_refs*.jsonl' \
        --relevant screening.csv
    ```
-   `@DIR` 标出该轮针对的方向（不标 = 针对全部）。一个方向**饱和** = 至少 2 轮针对它、已找到 ≥5 篇相关工作、且最后一轮新增相关工作 <5%。未饱和的方向继续做名称检索或以最新相关工作为种子滚雪球。时间不够可以停，但要在报告里写明哪些方向未饱和。
+   `@DIR` 标出该轮针对的方向（不标 = 针对全部）。一个方向**饱和** = 至少 2 轮针对它、已找到 ≥5 篇相关工作、且最近连续两轮各自新增相关工作比例均 <5%。缺失、重复或失败的轮次会中断连续计数。未饱和的方向继续做名称检索或以最新相关工作为种子滚雪球。时间不够可以停，但要在报告里写明哪些方向未饱和。
 10. **来源构成**：成稿后 `python scripts/recall_check.py coverage <data_dir> --kw-pool 'pm_*.jsonl,ep_*.jsonl'`，输出各方向“作品数 / 各策略贡献数 / 仅靠关键词能找到的比例”的表，贴进 `narrative/scope.html`。
 
 ### 实例：post-GWAS（2026-10 测试运行）
@@ -240,13 +240,13 @@ python scripts/merge_dedup.py cand_must.jsonl name_*.jsonl pm_*.jsonl ep_*.jsonl
 # 在 screening.csv 中填 include=1 与 dirs=KEY;KEY（第一个为主方向；可用 Excel/WPS 打开，UTF-8 BOM）
 python scripts/merge_dedup.py candidates.jsonl --screened screening.csv --works-draft works_draft.json
 ```
-- 去重键优先级：**DOI（非 arXiv DOI）> arXiv ID > 规范化标题**；同 DOI 的记录字段合并，同标题、同类（都是正式版或都是预印本）的也合并。
-- **预印本还是正式版只看真实标识符**：DOI 前缀属于预印本服务器（`common.PREPRINT_DOI_PREFIXES`：bioRxiv/medRxiv `10.1101/日期…` 与 `10.64898/`、Research Square、SSRN、Preprints.org、ChemRxiv、Authorea、Qeios、arXiv 等）才是预印本；其他 DOI 一律按正式版处理，即使某个索引标成预印本（如 S2 把已发表论文的 venue 写成 bioRxiv）。
+- 去重键优先级：**DOI（非 arXiv DOI）> arXiv ID > PMID > 规范化标题与第一作者姓氏**。核对关联版本，保留冲突的标识符供复核。同标题且同类型的记录还要检查作者和标识符。
+- **候选阶段结合标识符、类型与来源初判**：DOI 前缀属于预印本服务器（`common.PREPRINT_DOI_PREFIXES`：bioRxiv/medRxiv `10.1101/日期…` 与 `10.64898/`、Research Square、SSRN、Preprints.org、ChemRxiv、Authorea、Qeios、arXiv 等）通常为预印本。检查索引标注、服务器名称和期刊引用。DOI 不能单独证明同行评审，需逐条核实发表状态。
 - **预印本 → 正式版合并**：预印本并入正式版记录，`doi`/`url` 用正式版；预印本的 DOI/URL/日期存 `preprint_doi`/`preprint_url`/`preprint_date`/`preprint_server`，多个预印本服务器的都列在 `preprint_dois`；`date` 取最早 = 首次公开日期；`link_method` 写明依据。依次尝试：
   1. `published-doi`：预印本记录写了正式版 DOI（bioRxiv `published`、Crossref `is-preprint-of`、Europe PMC “Preprint of” 中的 DOI）；
   2. `has-preprint`：正式版记录列出了预印本（Crossref）；
-  3. `europepmc`：Europe PMC 的 PMID/PPR 链接；
-  4. `fuzzy`：标题完全相同且前 5 位作者有重合，或第一作者相同、标题相似度 ≥ `--fuzzy`（默认 0.90）且正式版不早于预印本 60 天以上。0.75 以上但未合并的写进 CSV 的 `possible_published` 列，人工确认；
+  3. `europepmc`：Europe PMC 的 PMID/PPR 链接或 PubMed 中的预印本更新关联；
+  4. `fuzzy`：没有标识符冲突且标题完全相同且前 5 位作者有重合，或第一作者相同、标题相似度 ≥ `--fuzzy`（默认 0.90）且正式版不早于预印本 60 天以上。0.75 以上但未合并的写进 CSV 的 `possible_published` 列，人工确认；
   5. `--link-online`：仍未链接的预印本再查 Crossref 关系与 bioRxiv `/pubs` 接口。知道正式版 DOI 但候选里没有正式版记录时，生成一条正式版“存根”（venue 来自 API，需核实）。
 - **`found_via`**：每条候选记录被哪些策略找到（并集）。自带 `found_via` 的记录（`snowball.py`、`recall_check.py verify`）保留原值；其他记录按 `--found-via GLOB=LABEL`（按文件名匹配，如 `name_*=name`、`meta_*=manual`）打标，否则记为 `kw:<source>`。CSV 有 `found_via` 列（可手工改），works 草稿带 `found_via`，`build.py` 会打印汇总。
 - 标题自动清理（去 HTML 标签、去末尾句点）；CSV 带 `pmid`、`first_author`、`preprint_doi`、`featured` 列，`--csv-sort citations` 让高被引的排在前面。候选上千条时，可以读标题+摘要在 Python 里整理名单，但要写明纳入标准。
