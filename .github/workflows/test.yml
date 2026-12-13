@@ -1,18 +1,21 @@
 name: Survey checks
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
 jobs:
   offline:
-    runs-on: ubuntu-latest
+    # The Python 3.9 compatibility job needs a runner with a matching build.
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install browser for interaction tests
