@@ -50,6 +50,8 @@ python survey.py run my-survey --rounds 1
 python survey.py draft my-survey
 # 核查草稿的作者、日期、状态和贡献，整理为 works.json
 python survey.py analyze my-survey
+# 初稿标出代表作后，核查同时讨论两项工作的文献
+python survey.py comparisons my-survey --probe pubmed
 python survey.py audit my-survey
 # 根据原文和审计结果填写 review.json、方向导读、analysis.json 与 narrative/
 python survey.py audit my-survey --strict

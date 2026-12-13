@@ -150,3 +150,47 @@ if(DATA.review){
     ${rv.followup?`<p>${esc(rv.followup)}</p>`:''}</div>`)
  }
 }
+
+function resourceSearch(input, rows, counter) {
+ const show=()=>{
+  let n=0;
+  const terms=normSearch(input.value).split(/\s+/).filter(Boolean);
+  for(const row of rows.children){
+   const index=normSearch(row.textContent+' '+(row.dataset.terms||''));
+   row.hidden=!terms.every(term=>index.includes(term));
+   if(!row.hidden)n++;
+  }
+  counter.textContent=n+' / '+rows.children.length;
+ };
+ input.addEventListener('input',show);
+ show()
+}
+if(DATA.review){
+ const items=new Map();
+ for(const w of W){
+  for(const link of w.availability.links){
+   if(!link.repository)continue;
+   const k=link.repository;
+   if(!items.has(k))items.set(k,[]);
+   items.get(k).push({link,w});
+  }
+ }
+ if(items.size){
+  const root=$('all-repositories');
+  const label=tr('查找论文、仓库或用途','Search papers, repositories and roles');
+  root.innerHTML=`<div class="res-ledger">
+    <h3>${tr('论文关联仓库','Repositories linked to papers')} · ${items.size}</h3>
+    <p>${tr('包括组件、数据和评测代码。同一仓库按核实后的名称合并，下方统计只涵盖取得元数据的项目。','Includes components, datasets and evaluation code. Statistics require available metadata.')}</p>
+    <div class="res-controls"><input type="search" placeholder="${label}" aria-label="${label}"><output></output></div>
+    <div class="res-list">${[...items].sort(([a],[b])=>a.localeCompare(b)).map(([repo,rows])=>{
+     const terms=rows.map(({w})=>[w.title,w.doi,w.aliases,w.inst,w.affiliations].join(' ')).join(' ');
+     const name=rows[0].link.url.split('/').slice(3,5).join('/').replace(/\.git$/,'');
+     const heading=name.toLowerCase()===repo?name:repo;
+     return `<div data-terms="${esc(terms)}"><div>${external('https://github.com/'+heading,heading)}
+       <small>${rows.some(x=>x.link.listed)?tr('含统计','In statistics'):tr('仅关联','Link only')}</small></div>
+       <div>${rows.map(({link,w})=>`<div class="repo-role"><button type="button" data-work="${indexes.get(w)}">${esc(w.name)}</button>
+       ${external(link.url,link.role)}</div>`).join('')}</div></div>`
+    }).join('')}</div></div>`;
+  resourceSearch(root.querySelector('input'),root.querySelector('.res-list'),root.querySelector('output'))
+ }
+}

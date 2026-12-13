@@ -21,6 +21,7 @@ from common import aliases, dedup_key, norm_doi, read_records, today, write_json
 from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
 from discovery import concept_queries, followup, link_edges, target_queries, validate_boolean
+from comparisons import comparison_queries, related_names
 from reconcile import reconcile, write_report
 from merge_dedup import merge
 from publications import work_id
@@ -416,12 +417,43 @@ def update(p, plan, args):
     print("Review update proposals in", out, "Published inputs are unchanged.")
 
 
+def comparisons(p, args):
+    """Research leads only. This pool cannot alter the original screening denominator."""
+    source = args.probe
+    root = p/"out"/"comparisons"/source
+    root.mkdir(parents=True,exist_ok=True)
+    works = read(p/"works.json")
+    queries = list(comparison_queries(works, read(p/"meta.json"), source, args.limit))
+    plan = dict(mode="standard", queries=queries)
+    save(root/"plan.json", plan)
+    code = search(root, plan, args.refresh) if queries and not args.offline else 0
+    known = {x for w in works for x in [w.get("name"), *(w.get("aliases") or [])] if x}
+    evidence = []
+    for q in queries:
+        path, state = paths(root,q,plan["mode"])
+        info = read(state,{})
+        status = info.get("status", "not_run")
+        records = []
+        if status in ("success","empty","partial"):
+            if not path.is_file() or digest(path.read_bytes()) != info.get("hash"):
+                raise ValueError("Changed or missing comparison pool: "+str(path))
+            records = read_records(path)
+        evidence.append(dict(query=q, status=status, retrieved=len(records),
+                             leads=related_names(q,records,known), pool=path.name))
+    save(root/"leads.json", evidence)
+    print(f"{len(queries)} comparisons, {sum(len(r['leads']) for r in evidence)} records with list matches. "
+          f"Inspect {root/'leads.json'} and read the underlying comparisons. No automatic inclusions.")
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
-                                         "build", "update", "benchmark", "audit", "run", "reconcile",
+                                         "build", "update", "benchmark", "audit", "run", "reconcile", "comparisons",
                                          "request", "receive", "revise"])
     parser.add_argument("project", type=Path)
+    parser.add_argument("--probe", choices=SOURCES, default="openalex", help="comparisons: literature provider")
+    parser.add_argument("--limit", type=int, choices=range(1,21), default=5, help="comparisons: number of pairs")
     parser.add_argument("--topic")
     parser.add_argument("--domain", choices=["life", "cs", "general"], default="general")
     parser.add_argument("--mode", choices=MODES, default="standard")
@@ -451,6 +483,8 @@ def main():
         return review_fulltext(p, args, invoke)
     if cmd == "init":
         return init(p, args)
+    if cmd == "comparisons":
+        return comparisons(p, args)
     if cmd == "reconcile":
         result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
         write_report(p, result)

@@ -162,7 +162,8 @@ def reconcile(root, works, repos):
             listed = bool(repo and repo in visible)
             if repo and not listed and not label(item.get("reason")):
                 issue(f"{ident}: {repo} missing from repository table, add it or explain reason")
-            public.append(dict(url=url, role=item["role"], listed=listed, reason=item.get("reason", "")))
+            public.append(dict(url=url, role=item["role"], listed=listed,
+                               repository=resource_key(url) if repo else "", reason=item.get("reason", "")))
         for url, reason in ignored.items():
             if not label(reason) or not web_url(url):
                 issue(f"{ident}: explain each excluded URL")

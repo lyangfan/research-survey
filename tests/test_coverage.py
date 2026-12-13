@@ -305,3 +305,44 @@ class Coverage(unittest.TestCase):
             with patch.object(pm,"http_get",return_value=docs.replace("<PMID>2</PMID>","")):
                 with self.assertRaisesRegex(ValueError,"incomplete PubMed"):
                     pm.search("Query")
+
+    def test_comparison_names(self):
+        from comparisons import comparison_queries, related_names
+        works = [dict(id="a",name="Model One",dirs=["A","B"],featured=True),
+                 dict(id="b",name="Archive",dirs=["B","A"],featured=True),
+                 dict(id="c",name="Other",dirs=["A"],featured=True),
+                 dict(id="d",name="No query",dirs=["C"],featured=True,search_name="")]
+        probes=list(comparison_queries(works,{},"pubmed",2))
+        self.assertEqual(len(probes),2)
+        self.assertEqual(probes[0]["query"],'"Model One"[tiab] AND "Archive"[tiab]')
+        docs=[dict(doi="10.1234/xyz",title="Crosswalk",
+                   abstract="Three resources (Model One, Archive, and Counterexample) were reviewed."),
+              dict(title="Model One (Other, Unrelated)")]
+        res=related_names(probes[0],docs,[])
+        self.assertEqual(res[0]["names"],["Counterexample"])
+        self.assertEqual(res[0]["source_ids"],["doi:10.1234/xyz"])
+        self.assertFalse(related_names(probes[0],docs,["counterexample"]))
+        self.assertFalse(list(comparison_queries(works[:1],{},"pubmed")))
+        self.assertFalse(list(comparison_queries(works[2:],{},"pubmed")))
+
+    def test_comparisons_never_edit_primary_dataset(self):
+        import argparse
+        from unittest.mock import patch
+        survey.save(self.root/"works.json",[dict(self.work,search_name="分时开放"),
+                                            dict(self.work,id="b",search_name="预约服务")])
+        survey.save(self.root/"meta.json",dict())
+        frozen=(self.root/"works.json").read_bytes()
+        args=argparse.Namespace(probe="openalex",limit=1,offline=True,refresh=False)
+        with patch.object(survey,"search",side_effect=AssertionError("offline")):
+            self.assertEqual(survey.comparisons(self.root,args),0)
+        folder=self.root/"out/comparisons/openalex"
+        row=survey.read(folder/"leads.json")[0]
+        self.assertEqual(row["status"],"not_run")
+        self.assertEqual(row["query"]["terms"],["分时开放","预约服务"])
+        from comparisons import related_names, comparison_queries
+        results = related_names(row["query"],[dict(abstract="比较对象：分时开放、预约服务和流动服务。")],[])
+        self.assertEqual(results[0]["names"],["流动服务"])
+        self.assertFalse(list(comparison_queries([self.work,dict(self.work,name="Private",venue_type="report")],
+                                                 {}, "openalex")))
+        self.assertEqual((self.root/"works.json").read_bytes(),frozen)
+        self.assertFalse((self.root/"plan.json").exists())

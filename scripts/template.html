@@ -210,6 +210,7 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 0 40px
 
 <section id="oss" data-req="oss"><h2>{{L_sec_oss}}</h2>
 <p class="sdesc">{{DESC_OSS}}</p>
+<div id="all-repositories"></div>
 <h3 id="oss-dirs-h" class="hidden" style="margin:6px 0 8px;font-size:16px"></h3>
 <div class="odgrid hidden" id="oss-dirs"></div>
 <div id="oss-repos" data-req="repos">
@@ -268,7 +269,7 @@ const P=DATA.portals||[];
 // directions marked repo_expected:false (wet-lab / experimental): no code repos by design -> note + non-code resources
 const NOREPO=DK.filter(k=>DIRS[k].repo_expected===false),RDIRS=R.some(r=>r.dirs);
 const groups=['claims','debates','gaps'];
-const has={map:DATA.mapEnabled,evidence:groups.some(k=>DATA.analysis[k]?.length),works:W.length>0,teams:T.length>0,repos:R.length>0,events:E.length>0,portals:P.length>0,oss:R.length>0||NOREPO.length>0};
+const has={map:DATA.mapEnabled,evidence:groups.some(k=>DATA.analysis[k]?.length),works:W.length>0,teams:T.length>0,repos:R.length>0,events:E.length>0,portals:P.length>0,oss:R.length>0||NOREPO.length>0||W.some(w=>w.availability?.links.some(r=>r.repository))};
 document.querySelectorAll('[data-req]').forEach(el=>{const r=el.dataset.req;const ok=(el.id==="scope"&&DATA.analysis.flow)|| (r==='html'?el.innerText.trim().split('\n').length>1||el.querySelector('p,ul,ol,div,table'):has[r]);if(!ok)el.classList.add('hidden')});
 let secNo=0;document.querySelectorAll('main section').forEach(s=>{if(s.classList.contains('hidden'))return;secNo++;const h=s.querySelector('h2');h.innerHTML=`<span class="no">${secNo}</span>`+h.innerHTML;
  const a=document.createElement('a');a.href='#'+s.id;a.textContent=secNo+' '+h.textContent.replace(/^\d+/,'');document.getElementById('toc').appendChild(a)});

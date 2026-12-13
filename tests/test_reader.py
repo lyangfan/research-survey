@@ -271,7 +271,8 @@ class Reader(unittest.TestCase):
             review=dict(resources={w["id"]:dict(status="unknown",note="Abstract only") for w in works},
                         targets={"Example":dict(status="pending",reason="Check archive")})
             review["resources"][item["id"]]=dict(status="partial",note="Supplement only",
-                links=[dict(role="Archive",url="https://example.org/data")])
+                links=[dict(role="Archive",url="https://example.org/data"),
+                       dict(role="Companion",url="https://github.com/example/companion",reason="No metadata")])
             for name, data in dict(meta=meta,works=works,review=review,
                                    plan=dict(targets=[dict(name="Example",source="local")])).items():
                 (root/(name+".json")).write_text(json.dumps(data),encoding="utf-8")
@@ -294,7 +295,7 @@ class Reader(unittest.TestCase):
             p.keyboard.press("Escape")
             p.locator('.is-current .g-card h4 button').first.click()
             self.assertIn("Supplement only",p.locator("#drawer").inner_text())
-            self.assertEqual(p.locator("#drawer .res-info a").get_attribute("href"),"https://example.org/data")
+            self.assertEqual(p.locator("#drawer .res-info a").first.get_attribute("href"),"https://example.org/data")
             p.keyboard.press("Escape")
             p.locator('[data-mode="tree"]').click()
             self.assertEqual(p.locator("[data-leaf]").count(),len(works))
@@ -315,8 +316,16 @@ class Reader(unittest.TestCase):
             p.locator("#heat-mode [data-basis='journalYear']").click()
             self.assertEqual(p.locator("#period-mode [data-basis='journalYear']").get_attribute("aria-pressed"),"true")
             self.assertIn("2",p.locator("#chart-note").inner_text())
+            p.locator("#all-repositories input").fill("Secondary companion")
+            self.assertEqual(p.locator("#all-repositories output").inner_text(),"1 / 1")
+            p.locator("#all-repositories button").click()
+            self.assertIn("Supplement only",p.locator("#drawer").inner_text())
+            p.keyboard.press("Escape")
+            p.locator("#all-repositories input").fill("nonexistent")
+            self.assertEqual(p.locator("#all-repositories output").inner_text(),"0 / 1")
+            p.locator("#all-repositories input").fill("")
             p.locator("#resource-review summary").click()
-            self.assertEqual(p.locator(".res-list button").count(),len(works))
+            self.assertEqual(p.locator("#resource-review .res-list button").count(),len(works))
             p.locator("#theme").click()
             for width in [1024,768,390,320]:
                 p.set_viewport_size({"width":width,"height":844})
