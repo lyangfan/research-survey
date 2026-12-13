@@ -27,12 +27,15 @@ import os
 import re
 import sys
 import urllib.request
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from countries import COUNTRIES  # noqa: E402
 from common import is_preprint_doi, norm_doi  # noqa: E402
 from work_names import is_hard_truncated_name  # noqa: E402
+from publications import check_publications, check_analysis, work_id, valid_date
+from export_bibtex import key_for, to_bib, to_ris, citation_date
 
 NE_URLS = [
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_{res}_admin_0_countries.geojson",
@@ -49,7 +52,7 @@ LABELS = {
   sec_oss="开源项目", sec_trends="开放挑战与未来趋势", sec_caveats="注意事项与未核实项", sec_refs="参考文献与资料来源",
   desc_timeline="点击阶段卡片或类别标签可筛选时间轴；点击事件可展开详情与来源链接。下方图表按时间段统计各方向代表作数量（按主方向计）。",
   desc_taxonomy="把领域划分为若干相互交叉的子方向（一项工作可属于多个方向，第一个为主方向）。每个方向优先显示以它为主方向的里程碑（★）与代表作，空位才用交叉标注的工作补充（虚线圈、灰字）；“+N 篇”表示未画出的工作。点击方向节点或“+N 篇”可跳转并筛选代表作。",
-  desc_works="同时收录预印本与同行评审论文，并逐条标注发表状态。可按方向、状态、年份筛选，支持关键词搜索；点击表头排序。",
+  desc_works="筛选方向、发表状态和首发年份。点击详情查看证据，勾选两项或更多工作进行对比。",
   desc_teams="进展等级：{levels}。只陈述有公开来源的事实；机构自报结果单独注明。",
   desc_map="颜色深浅代表本报告收录的团队数（或代表作数）。悬停查看数字，点击国家在右侧面板查看团队、方向与代表作。计数口径见“范围与方法”。",
   desc_oss="GitHub 数据抓取于 <b>{check}</b>。活跃度按最近一次提交距检查日的天数划分：≤{t0} 天高度活跃，≤{t1} 天活跃，≤{t2} 天维护放缓，更久为停滞。点击表格行可展开架构、运行方式、依赖与局限。",
@@ -87,7 +90,7 @@ LABELS = {
   sec_oss="Open-source projects", sec_trends="Open challenges & trends", sec_caveats="Caveats & unverified items", sec_refs="References",
   desc_timeline="Click a phase card or category chip to filter; click an event to expand details. The chart counts works per period and primary direction.",
   desc_taxonomy="Overlapping sub-directions (a work can belong to several; the first is its primary direction). Each direction shows the landmarks (★) and works whose primary direction it is first; cross-tagged works (dashed, grey) only fill free slots; \"+N\" counts works not drawn. Click a direction node or \"+N\" to filter the works table.",
-  desc_works="Preprints and peer-reviewed papers are both included and labelled. Filter by direction/status/year, search, click headers to sort.",
+  desc_works="Filter by direction, publication status or first public year. Open details for evidence or select works to compare.",
   desc_teams="Progress levels: {levels}. Facts only from public sources; self-reported claims are labelled.",
   desc_map="Colour = number of teams (or works) included in this report. Hover for counts; click a country to list teams and works.",
   desc_oss="GitHub data fetched on <b>{check}</b>. Activity by days since last commit: ≤{t0} very active, ≤{t1} active, ≤{t2} slowing, otherwise stale. Click a row for details.",
@@ -124,6 +127,9 @@ LABELS = {
 DEFAULT_LEVELS = {"zh": ["原型/基准", "论文或开源系统", "高影响力发表或实验验证", "产品化/规模化应用"],
                   "en": ["prototype/benchmark", "paper or open-source system", "high-impact publication or validated result", "product/deployment"]}
 
+LABELS["zh"].update(sec_evidence="研究发现与证据", sec_explore="研究图谱", sec_summary="摘要",
+                    stat_peer="同行评审", stat_repos="开源项目", stat_teams="研究团队", stat_works="代表性工作")
+LABELS["en"].update(sec_evidence="Findings and evidence", sec_explore="Research atlas", stat_repos="Repositories")
 errors, warnings = [], []
 
 
@@ -173,7 +179,7 @@ def fetch_world(no_download=False, res="110m"):
             req = urllib.request.Request(u, headers={"User-Agent": "research-survey-html"})
             data = urllib.request.urlopen(req, timeout=60).read()
             json.loads(data)
-            open(p, "wb").write(data)
+            Path(p).write_bytes(data)
             return p
         except Exception as e:  # try mirror
             print(f"[build]   failed: {e}")
@@ -191,7 +197,7 @@ def normalise_world(path, merge=None, drop=("AQ",)):
 
     merge: {"TW": "CN"} folds one feature's geometry into another; drop: codes to remove
     (Antarctica by default, which otherwise wastes vertical space)."""
-    g = json.load(open(path, encoding="utf-8"))
+    g = json.loads(Path(path).read_text(encoding="utf-8"))
     merge = merge or {}
     drop = set(drop or ())
     feats = {}
@@ -277,6 +283,8 @@ def _outside(date, tr):
 
 def validate(meta, works, teams, repos, events, portals=()):
     dk = [d["key"] for d in meta.get("directions", [])]
+    if len(dk) != len(set(dk)):
+        err("duplicate direction key")
     if not dk:
         err("meta.directions is empty")
     raw_tr = meta.get("time_range")
@@ -284,9 +292,9 @@ def validate(meta, works, teams, repos, events, portals=()):
         err("meta.time_range must be an object {start, end} (omit it when the user set no time range)")
     tr = get_time_range(meta)
     for k, v in tr.items():
-        if not DATE_RE.match(v):
+        if not valid_date(v):
             err(f"meta.time_range.{k} must be YYYY, YYYY-MM or YYYY-MM-DD")
-    if tr.get("start") and tr.get("end") and tr["start"] > tr["end"]:
+    if tr.get("start") and tr.get("end") and tr["start"] > (tr["end"] + "-12-31")[:10]:
         err("meta.time_range.start is after meta.time_range.end")
     no_repo = set()
     for i, d in enumerate(meta.get("directions", [])):
@@ -322,7 +330,7 @@ def validate(meta, works, teams, repos, events, portals=()):
                 warn(f"{tag}: primary_dir '{w['primary_dir']}' is not in dirs (it is added to the work's directions)")
         if w.get("found_via") is not None and not isinstance(w["found_via"], (list, str)):
             err(f"{tag}: found_via must be a list of strategy tags (e.g. [\"kw:pubmed\", \"snowball:refs\"])")
-        if w.get("date") and not DATE_RE.match(w["date"]):
+        if w.get("date") and not valid_date(w["date"]):
             err(f"{tag}: date must be YYYY, YYYY-MM or YYYY-MM-DD")
         elif tr and _outside(w.get("date", ""), tr):
             warn(f"{tag}: date {w['date']} is outside the user-specified meta.time_range")
@@ -355,7 +363,7 @@ def validate(meta, works, teams, repos, events, portals=()):
                 err(f"{tag}: missing '{k}'")
         if t.get("country") and t["country"] not in COUNTRIES:
             warn(f"{tag}: country '{t['country']}' not in countries.py")
-        if not 1 <= int(t.get("progress", 0) or 0) <= 4:
+        if str(t.get("progress")) not in ("1", "2", "3", "4"):
             err(f"{tag}: progress must be 1-4")
         for d in as_list(t.get("dirs")):
             if d not in dk:
@@ -365,7 +373,9 @@ def validate(meta, works, teams, repos, events, portals=()):
         for k in ("date", "title", "url"):
             if not e.get(k):
                 err(f"{tag}: missing '{k}'")
-        if e.get("date") and tr and _outside(e["date"], tr):
+        if e.get("date") and not valid_date(e["date"]):
+            err(f"{tag}: invalid date")
+        elif e.get("date") and tr and _outside(e["date"], tr):
             warn(f"{tag}: date {e['date']} is outside the user-specified meta.time_range")
         if phases and e.get("phase") not in phases:
             warn(f"{tag}: phase '{e.get('phase')}' not in meta.phases")
@@ -422,7 +432,12 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
     check_d = dt.date.fromisoformat(check)
     th = meta.get("activity_thresholds", [30, 90, 365])
     acts = L["act"]
+    used_keys = set()
     for w in works:
+        w["id"] = work_id(w)
+        w["citationYear"] = citation_date(w)[:4]
+        w["bib"] = to_bib(w, key_for(w, used_keys))
+        w["ris"] = to_ris(w)
         w["primary"] = primary_dir(w)
         ds = as_list(w["dirs"])
         if w["primary"] and w["primary"] not in ds:
@@ -460,7 +475,7 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
             tag = rel["tag"]
             rel_s = (tag[:22] + ("…" if len(tag) > 22 else "")) + (f" ({rel.get('date', '')[:10]})" if rel.get("date") else "")
         lic = r.get("license_note") or r.get("license") or L["lic_none"]
-        out_repos.append(dict(repo=r.get("canonical") or r["repo"], stars=int(r["stars"]), forks=int(r.get("forks") or 0),
+        out_repos.append(dict(fetched_at=r.get("fetched_at", ""), fetch_status=r.get("fetch_status", ""), repo=r.get("canonical") or r["repo"], stars=int(r["stars"]), forks=int(r.get("forks") or 0),
                               license=lic, last=last or "—", days=days, act=act, actIdx=acts.index(act), rel=rel_s,
                               actLabel=act_label, stable=act_label != act,
                               cat=r.get("cat", "—"), what=r.get("what") or r.get("description", ""),
@@ -475,9 +490,11 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
         if u and u not in seen:
             seen.add(u)
             refs.append(dict(t=t, l=u, n=n))
-    for w in sorted(works, key=lambda x: x["date"]):
+    for w in works:
         add(w.get("title") or w["name"], w["url"], w["status"])
+        w["refNumber"] = next(i for i,r in enumerate(refs, 1) if r["l"] == w["url"])
     for e in sorted(events, key=lambda x: x["date"]):
+        e["dirs"] = ";".join(as_list(e.get("dirs")))
         add(e["title"], e["url"], e["date"])
     out_portals = []
     for p in portals:
@@ -546,7 +563,9 @@ def esc(s):
     return html.escape(str(s or ""), quote=True)
 
 
-def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
+def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=False, no_map=False):
+    errors.clear()
+    warnings.clear()
     meta = load(d, "meta.json", None)
     if meta is None:
         sys.exit("meta.json is required")
@@ -556,7 +575,20 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     repos = [] if all_norepo and not os.path.exists(os.path.join(d, "repos.json")) else load(d, "repos.json", [])
     events = load(d, "timeline.json", [])
     portals = load(d, "portals.json", []) if os.path.exists(os.path.join(d, "portals.json")) else []
-    validate(meta, works, teams, repos, events, portals)
+    analysis = load(d, "analysis.json", {}) if os.path.isfile(os.path.join(d, "analysis.json")) else {}
+    check_publications(works, meta, err, warn, strict)
+    check_analysis(analysis, works, err, warn, strict)
+    if strict and not works:
+        err("cannot publish an empty survey")
+    for r in repos:
+        if r.get("fetch_status"):
+            warn(f"{r.get('repo')}: refresh failed, retaining previous snapshot")
+    if not errors:
+        validate(meta, works, teams, repos, events, portals)
+    if strict:
+        for w in works:
+            if _outside(w.get("date", ""), get_time_range(meta)):
+                err(f"{w.get('name')}: outside requested time range")
     for w in warnings:
         print("[warn]", w)
     fv = collections.Counter(t.split(":")[0] for w in works for t in as_list(w.get("found_via")))
@@ -580,19 +612,25 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     lang = meta.get("lang", "zh-CN")[:2]
     data, L, check, th, levels = derive(meta, works, teams, repos, events, lang, portals)
 
+    data["analysis"] = analysis
+    data["checkDate"] = check
+    data["lang"] = lang
+    data["mapEnabled"] = bool(teams and not no_map and meta.get("map", {}).get("enabled", True))
+    data["locales"] = LABELS
+
     def narrative(name):
         p = os.path.join(d, "narrative", name + ".html")
-        return open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+        return Path(p).read_text(encoding="utf-8") if os.path.exists(p) else ""
 
-    echarts = open(echarts_arg or os.path.join(HERE, "vendor", "echarts.min.js"), encoding="utf-8").read()
+    echarts = Path(echarts_arg or os.path.join(HERE, "vendor", "echarts.min.js")).read_text(encoding="utf-8")
     wp = world_arg or meta.get("map", {}).get("geojson")
     if wp and not os.path.isabs(wp) and not os.path.exists(wp):
         wp = os.path.join(d, wp)
     mp = meta.get("map", {})
-    world = normalise_world(wp or fetch_world(no_download, mp.get("resolution", "110m")), mp.get("merge"), mp.get("drop", ["AQ"]))
+    world = normalise_world(wp or fetch_world(no_download, mp.get("resolution", "110m")), mp.get("merge"), mp.get("drop", ["AQ"])) if data["mapEnabled"] else "null"
     on_map = set(re.findall(r'"name":"([^"]+)"', world))
     missing = sorted((set(data["cntTeam"]) | set(data["cntWork"])) - on_map)
-    if missing:
+    if missing and data["mapEnabled"]:
         print(f"[warn] counted but not drawable on this map: {missing} "
               f"(shown in bar chart/panel only; use \"map\": {{\"resolution\": \"50m\"}} or --world)")
 
@@ -625,7 +663,9 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     for k, v in L.items():
         if isinstance(v, str):
             subs.setdefault("L_" + k, v)
-    tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
+    tpl = Path(HERE, "template.html").read_text(encoding="utf-8")
+    for key, asset in (("READER_CSS", "reader.css"), ("READER_JS", "reader.js")):
+        subs[key] = Path(HERE, asset).read_text(encoding="utf-8")
     outh = re.sub(r"\{\{([A-Za-z_0-9]+)\}\}", lambda m: str(subs.get(m.group(1), m.group(0))), tpl)
     left = re.findall(r"\{\{[A-Za-z_0-9]+\}\}", outh)
     if left:
@@ -635,7 +675,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
                 .replace("/*WORLD*/", world)
                 .replace("/*DATA*/", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    open(out, "w", encoding="utf-8").write(outh)
+    Path(out).write_text(outh, encoding="utf-8")
     print(f"[build] works={len(works)} teams={len(teams)} repos={len(data['repos'])} events={len(events)} portals={len(portals)} "
           f"refs={len(data['refs'])} -> {out} ({len(outh)/1e6:.2f} MB)")
 
@@ -653,7 +693,9 @@ if __name__ == "__main__":
     ap.add_argument("--world", help="GeoJSON path (default: Natural Earth 110m, downloaded & cached)")
     ap.add_argument("--echarts", help="path to echarts.min.js (default: scripts/vendor/echarts.min.js)")
     ap.add_argument("--no-download", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="validate verification and evidence before publication")
+    ap.add_argument("--no-map", action="store_true", help="omit world map and skip GeoJSON download")
     a = ap.parse_args()
     if not a.check and not a.out:
         a.out = os.path.join(a.data_dir, "survey.html")
-    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download)
+    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download, a.strict, a.no_map)

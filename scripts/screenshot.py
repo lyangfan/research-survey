@@ -181,6 +181,10 @@ async def main(a):
             .map(el=>el.id)""")
         if empty:
             problems.append(f"empty charts: {empty}")
+        more = pg.locator("#more")
+        while await more.is_visible():
+            await more.click()
+        await pg.evaluate("window.scrollTo({top:0,behavior:'instant'})")
         label_problems = await pg.evaluate(WORK_LABEL_JS)
         problems.extend(label_problems)
         stats = await pg.evaluate("""({works:document.querySelectorAll('#wt tbody tr').length,
