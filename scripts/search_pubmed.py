@@ -112,12 +112,14 @@ def esummary(ids):
             sort_d = (r.get("sortpubdate") or "")[:10].replace("/", "-")
             ep, pp = _ymd(r.get("epubdate")), _ymd(r.get("pubdate"))
             arxiv = norm_arxiv(aid.get("pii")) if (r.get("source") or "").lower() == "arxiv" else ""
-            rows[pid] = dict(source="pubmed", arxiv=arxiv, pmid=pid, title=clean_title(r.get("title")), authors=authors,
+            rows[pid] = dict(source="pubmed", arxiv=arxiv, pmid=pid, title=clean_title(r.get("title") or r.get("booktitle")), authors=authors,
                              date=_first_date(ep, pp, sort_d), date_print=pp, date_epub=ep,
                              venue=r.get("fulljournalname"), venue_abbr=r.get("source"),
                              volume=r.get("volume", ""), issue=r.get("issue", ""), pages=r.get("pages", ""),
                              doi=aid.get("doi", ""), pmcid=aid.get("pmc", ""),
                              types=r.get("pubtype", []), url=f"https://pubmed.ncbi.nlm.nih.gov/{pid}/", checked=today())
+            if r.get("doctype") == "book" or r.get("booktitle"):
+                rows[pid].update(pubmed_type="book", book_title=clean_title(r.get("booktitle")))
     return rows
 
 
@@ -132,6 +134,10 @@ def _first_date(*cands):
     return next((c for c in cands if c), "")
 
 
+def _title(node):
+    return clean_title("".join(node.itertext())) if node is not None else ""
+
+
 def efetch(ids):
     """Abstract, affiliations, MeSH, electronic date, collective names from EFetch XML."""
     out = {}
@@ -139,16 +145,23 @@ def efetch(ids):
         _pause()
         xml = http_get(BASE + "/efetch.fcgi", params=_p({"db": "pubmed", "id": ",".join(ids[i:i + 200]), "retmode": "xml"}, json_mode=False))
         root = ET.fromstring(xml)
-        for art in root.iter("PubmedArticle"):
-            pid = art.findtext(".//PMID", default="")
-            a = art.find(".//Article")
-            if a is None:
+        for art in root.iter():
+            if art.tag not in ("PubmedArticle", "PubmedBookArticle"):
+                continue
+            book = art.tag == "PubmedBookArticle"
+            pid = art.findtext("BookDocument/PMID" if book else "MedlineCitation/PMID", default="")
+            a = art.find("BookDocument" if book else "MedlineCitation/Article")
+            if not pid or a is None:
                 continue
             abst = " ".join(
                 ((t.get("Label") + ": ") if t.get("Label") else "") + "".join(t.itertext()).strip()
                 for t in a.findall("./Abstract/AbstractText"))
             affs = []
-            for au in a.findall("./AuthorList/Author"):
+            # Preserve chapter authors. Only use the parent book for whole-book records.
+            authors = a.find("Book") if book and a.find("ArticleTitle") is None else a
+            if authors is None:
+                authors = a
+            for au in authors.findall("./AuthorList/Author"):
                 affs.append([x.text or "" for x in au.findall("./AffiliationInfo/Affiliation")])
             first_aff = next((x[0] for x in affs if x), "")
             ed = a.find("./ArticleDate[@DateType='Electronic']")
@@ -157,7 +170,7 @@ def efetch(ids):
                 y, m, d = (ed.findtext(k, default="") for k in ("Year", "Month", "Day"))
                 epub = "-".join(x.zfill(2) if j else x for j, x in enumerate([y, m, d]) if x)
             mesh = [m.findtext("DescriptorName", default="") for m in art.findall(".//MeshHeadingList/MeshHeading")]
-            corp = [c.text for c in a.findall("./AuthorList/Author/CollectiveName") if c.text]
+            corp = [c.text for c in authors.findall("./AuthorList/Author/CollectiveName") if c.text]
             alerts = [dict(type=x.get("RefType"), pmid=x.findtext("PMID"))
                       for x in art.findall(".//CommentsCorrections")
                       if re.search(r"retract|erratum|concern|correct", x.get("RefType", ""), re.I)]
@@ -165,6 +178,11 @@ def efetch(ids):
                        for x in art.findall(".//CommentsCorrections[@RefType='UpdateIn']")]
             out[pid] = dict(review_alerts=alerts, updates=updates, abstract=abst, affiliation=first_aff, affiliations=sorted({y for x in affs for y in x})[:30],
                             date_epub=epub, mesh=[m for m in mesh if m], corporate_authors=corp)
+            if book:
+                title = a.find("ArticleTitle")
+                volume = a.find("Book/BookTitle")
+                out[pid].update(pubmed_type="book", chapter_title=_title(title), book_title=_title(volume),
+                                publisher=a.findtext("Book/Publisher/PublisherName", default=""))
     return out
 
 
@@ -182,6 +200,11 @@ def search(term, d_from=None, d_to=None, max_n=100, sort="relevance", abstracts=
             raise ValueError("incomplete PubMed summary or article page")
         x = extra.get(pid)
         if x:
+            if x.get("pubmed_type") == "book":
+                r["pubmed_type"] = "book"
+                r["book_title"] = x["book_title"] or r.get("book_title", "")
+                r["title"] = x["chapter_title"] or r.get("title") or r["book_title"]
+                r["venue"] = r.get("venue") or (r["book_title"] if x["chapter_title"] else x["publisher"])
             r["abstract"], r["affiliation"], r["mesh"] = x["abstract"], x["affiliation"], x["mesh"]
             r["affiliations"] = x["affiliations"]
             r["review_alerts"] = x["review_alerts"]

@@ -272,3 +272,36 @@ class Coverage(unittest.TestCase):
         self.assertEqual(len(attempts),1)
         self.assertEqual(len(survey.read(attempts[0])),2)
         self.assertTrue(any("expansion" in msg for msg in self.report()["issues"]))
+
+    def test_pubmed_articles_and_books(self):
+        from unittest.mock import patch
+        import search_pubmed as pm
+        ids=["1","2","3"]
+        docs="""<PubmedArticleSet>
+          <PubmedArticle><MedlineCitation><PMID>1</PMID><Article>
+            <Abstract><AbstractText>Study</AbstractText></Abstract>
+          </Article></MedlineCitation></PubmedArticle>
+          <PubmedBookArticle><BookDocument><PMID>2</PMID><Book>
+            <BookTitle>Annual <i>Review</i></BookTitle><Publisher><PublisherName>Agency</PublisherName></Publisher>
+            <AuthorList><Author><CollectiveName>Working Group</CollectiveName></Author></AuthorList></Book>
+            <Abstract><AbstractText>Report</AbstractText></Abstract>
+          </BookDocument></PubmedBookArticle>
+          <PubmedBookArticle><BookDocument><PMID>3</PMID><Book>
+            <BookTitle>Index</BookTitle><AuthorList><Author><CollectiveName>Editors</CollectiveName></Author></AuthorList>
+          </Book><ArticleTitle>Chapter <i>one</i></ArticleTitle></BookDocument></PubmedBookArticle>
+        </PubmedArticleSet>"""
+        data={"result":dict(uids=ids)}
+        data["result"].update({i:dict(doctype="book" if i!="1" else "citation",
+            title="Study title" if i=="1" else "",booktitle="Index" if i=="3" else "") for i in ids})
+        with patch.object(pm,"esearch",return_value=(ids,3,"")), patch.object(pm,"_pause"), \
+             patch.object(pm,"http_get",return_value=docs),patch.object(pm,"get_json",return_value=data):
+            article,report,chapter=pm.search("Query")[0]
+            self.assertEqual(article["abstract"],"Study")
+            self.assertEqual((report["title"],report["abstract"],report["venue"]),("Annual Review","Report","Agency"))
+            self.assertEqual(report["corporate_author"],["Working Group"])
+            self.assertEqual((chapter["title"],chapter["venue"]),("Chapter one","Index"))
+            self.assertNotIn("Editors",chapter["authors"])
+            self.assertEqual(pm.search("Query",abstracts=False)[0][2]["title"],"Index")
+            with patch.object(pm,"http_get",return_value=docs.replace("<PMID>2</PMID>","")):
+                with self.assertRaisesRegex(ValueError,"incomplete PubMed"):
+                    pm.search("Query")
