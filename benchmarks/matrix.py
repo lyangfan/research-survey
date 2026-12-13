@@ -42,6 +42,7 @@ def exercise(root, p, case, other, mode):
     plan = read(p / "plan.json")
     plan.update(
         queries=[dict(source="local", file="library.json"), dict(source="local", file="extra.ris")],
+        targets=[dict(name=case["named"], doi=case["doi"], source="local", direction="MAIN")],
         ranking_terms=[case["topic"]],
         ranking_focus="title" if mode == "methods" else "topic",
     )
@@ -94,6 +95,29 @@ def exercise(root, p, case, other, mode):
             note="",
         )
     save(p / "works.json", works)
+    meta = read(p / "meta.json")
+    if mode != "quick":
+        meta["directions"][0]["guide"] = dict(
+            tab=case["label"], headline="Synthetic comparison",
+            focus=[dict(id="target", lead="Observed", caveat="Limits", steps=["Data", "Result"])],
+            path=[["target", "First", "Fixture"], ["other", "Second", "Fixture"]],
+        )
+        save(p / "meta.json", meta)
+    save(p / "review.json", dict(
+        targets={case["named"]: dict(work="target")},
+        resources=dict(target=dict(status="partial", note="Synthetic record",
+                                   links=[dict(url="https://example.org/archive", role="Archive")]),
+                       other=dict(status="na", note="Synthetic record")),
+        followup="Synthetic test, no claim of saturation",
+    ))
+    cli("audit", "--strict")
+    cli("reconcile", "--strict")
+    result = read(p / "out/reconciliation.json")
+    checks["resources"] = (
+        not result["issues"] and len(result["works"]) == 2 and
+        result["targets"][0]["title_or_id_hits"] == 1 and
+        (p / "out/resource-ledger.csv").is_file()
+    )
 
     def evidence(k, stance):
         return dict(work=k, level="abstract", locator="Abstract", finding="Test input", stance=stance)
@@ -153,6 +177,7 @@ def exercise(root, p, case, other, mode):
     cli("build", "--offline", "--strict", "--no-map")
     out = p / "out"
     html = (out / "survey.html").read_text(encoding="utf-8")
+    checks["guide"] = "Synthetic comparison" in html if mode != "quick" else "g-content" in html
     bib = (out / "references.bib").read_text(encoding="utf-8")
     exported = (out / "references.ris").read_text(encoding="utf-8")
     checks["export"] = (

@@ -6,11 +6,17 @@ from pathlib import Path
 import subprocess
 import sys
 
-from common import read_records, dedup_key
+from common import aliases, read_records, dedup_key
+from publications import work_id
 
 
 def audit(root, plan, resolve, screened):
     pools, rounds = defaultdict(list), defaultdict(list)
+    probes = []
+    targets = {t["name"]: t for t in plan.get("targets", [])}
+    works = {work_id(w): aliases(w) for w in read_records(root/"works.json")}
+    decisions = (json.loads((root/"review.json").read_text(encoding="utf-8")).get("targets", {})
+                 if (root/"review.json").is_file() else {})
     for q in plan["queries"]:
         path, state = resolve(q)
         meta = json.loads(state.read_text(encoding="utf-8"))
@@ -20,6 +26,22 @@ def audit(root, plan, resolve, screened):
         strategy = q.get("strategy", default.get(q["source"], "kw")).split(":")[0]
         if strategy in ("must", "manual"):
             continue
+        if q.get("target") in targets:
+            # Evaluate the actual per-name query before seed injection or hand editing.
+            name = q["target"]
+            t = targets[name]
+            key = decisions.get(name, {}).get("work")
+            ids = works.get(key) or aliases(t)
+            records = read_records(path)
+            terms = [term.casefold() for term in [name, *t.get("aliases", [])]]
+            positions = [i for i, r in enumerate(records, 1) if aliases(r) & ids]
+            probes.append(dict(target=name, source=q["source"], query=q.get("query",""),
+                               pool=path.name, work=key, retrieved=len(records),
+                               id_rank=min(positions, default=None), id_known=bool(ids),
+                               title_mentions=sum(any(v in (r.get("title") or "").casefold() for v in terms)
+                                                  for r in records),
+                               abstract_mentions=sum(any(v in (r.get("abstract") or "").casefold() for v in terms)
+                                                     for r in records)))
         pools[strategy].append(path.name)
         label = str(q.get("round", "initial"))
         if q.get("direction"):
@@ -27,6 +49,7 @@ def audit(root, plan, resolve, screened):
         rounds[label].append(path.name)
     dest = root/"out"
     dest.mkdir(exist_ok=True)
+    (dest/"named-search.json").write_text(json.dumps(probes, ensure_ascii=False, indent=2)+"\n",encoding="utf-8")
     if not pools:
         raise ValueError("no eligible search pools")
     def report(action, args):

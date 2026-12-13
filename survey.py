@@ -13,13 +13,15 @@ from collections import defaultdict
 import subprocess
 import sys
 import time
+import tempfile
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from common import aliases, dedup_key, norm_doi, read_records, today, write_jsonl
 from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
-from discovery import concept_queries, followup, link_edges
+from discovery import concept_queries, followup, link_edges, target_queries, validate_boolean
+from reconcile import reconcile, write_report
 from merge_dedup import merge
 from publications import work_id
 from recall_check import Index, read_must
@@ -54,12 +56,13 @@ def init(p, args):
     default = ["pubmed", "europepmc"] if args.domain == "life" else (
         ["arxiv", "s2"] if args.domain == "cs" else ["openalex", "crossref"])
     queries = [dict(source=src, query=topic, strategy="kw") for src in default]
-    save(p/"plan.json", dict(mode=args.mode, topic=topic, domain=args.domain, queries=queries))
-    save(p/"meta.json", dict(title=topic, lang="zh-CN", check_date=today(),
+    save(p/"plan.json", dict(mode=args.mode, topic=topic, domain=args.domain, queries=queries, targets=[]))
+    save(p/"meta.json", dict(title=topic, lang="zh-CN", check_date=today(), review_required=True,
                              directions=[dict(key="MAIN", name=topic, short="Main")]))
     for stem in ("works", "teams", "repos", "timeline", "portals"):
         save(p/(stem+".json"), [])
     save(p/"analysis.json", dict(claims=[], debates=[], gaps=[]))
+    save(p/"review.json", dict(targets={}, resources={}, followup=""))
     (p/"narrative").mkdir()
     for section in ("summary", "scope", "challenges", "caveats"):
         (p/"narrative"/(section+".html")).touch()
@@ -80,6 +83,8 @@ def query_args(q, mode):
         return ["snowball", src, *seeds, "--max", str(n), "--min-seeds", str(q.get("min_seeds", 1))]
     if src not in SOURCES or not term or term.startswith("-"):
         raise ValueError(f"invalid source/query: {src}")
+    if not q.get("field"):
+        validate_boolean(src, term)
     args = ["search_" + src] + {"arxiv": ["--query"], "crossref": ["title"],
                                 "pubmed": []}.get(src, ["search"])
     if q.get("field"):
@@ -133,6 +138,8 @@ def search(p, plan, refresh=False):
     """Only overlap independent providers. Run graph harvesting separately."""
     groups = defaultdict(list)
     for q in plan["queries"]:
+        if q["source"] != "local":
+            query_args(q, plan["mode"])  # fail before network requests or cache reuse
         if q not in groups[q["source"]]:
             groups[q["source"]].append(q)
     if not groups:
@@ -150,6 +157,12 @@ def search(p, plan, refresh=False):
 
 
 def search_batch(p, plan, refresh=False):
+    # A rate limit on one provider must not discard other providers' work.
+    with tempfile.TemporaryDirectory(dir=p) as tmp:
+        return _batch(p, plan, refresh, Path(tmp)/"rate-limited")
+
+
+def _batch(p, plan, refresh, limit_signal):
     problems = 0
     for q in plan["queries"]:
         file, state = paths(p, q, plan["mode"])
@@ -160,10 +173,19 @@ def search_batch(p, plan, refresh=False):
                 ) and digest(file.read_bytes()) == old.get("hash"):
             print("resume", file.name)
             continue
+        if limit_signal.exists():
+            if not refresh or old.get("status") not in ("success","empty"):
+                save(state, dict(query=q, format=2, status="deferred", error="HTTP 429 earlier in batch",
+                                 generation=old.get("generation", 0)))
+            print(file.name, "deferred after HTTP 429 on", q["source"])
+            problems += 1
+            continue
         generation = old.get("generation", 0) + int(refresh)
         pages = p/".survey"/"pages"/file.stem/str(generation)
         env = dict(os.environ, SURVEY_LOG_OUTPUT=str(file), SURVEY_PAGE_CACHE=str(pages), SURVEY_QUERY_LOG=str(p/"search_log.tsv"),
                    SURVEY_LOOKUP_LOG=str(p/"verify_lookups.tsv"))
+        if q["source"] in SOURCES:
+            env["SURVEY_LIMIT_SIGNAL"] = str(limit_signal)
         info = dict(query=q, format=2, status="running", generation=generation,
                     started=dt.datetime.now().astimezone().isoformat())
         save(state, info)
@@ -200,6 +222,10 @@ def search_batch(p, plan, refresh=False):
             info.update(status=status, count=len(rows), elapsed=round(time.monotonic()-start, 3))
         except (OSError, KeyError, ValueError) as e:
             info.update(status="failed", error=str(e))
+        if limit_signal.exists():
+            info["error"] = "Provider rate limit (HTTP 429)"
+            if info["status"] in ("success", "empty"):
+                info["status"] = "partial" if info.get("count") else "failed"
         info["requests_cached"] = len(list(pages.glob("*.page")))
         save(state, info)
         print(file.name, info["status"], info.get("count", ""), info.get("error", ""))
@@ -207,6 +233,18 @@ def search_batch(p, plan, refresh=False):
     if problems:
         print("Incomplete queries. Retry search, or explicitly merge --allow-partial for exploration.")
     return 2 if problems else 0
+
+
+def reviewed_seeds(p, screened):
+    verified = p/"must_verified.tsv"
+    approved = [r for r in read_must(verified) if r.get("status") in ("ok","resolved_by_title")] if verified.exists() else []
+    excluded = []
+    if (p/screened).is_file():
+        with (p/screened).open(encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                if row.get("include") in ("1","0"):
+                    (approved if row["include"]=="1" else excluded).append(row)
+    return approved, excluded
 
 
 def pools(p, plan, partial=False):
@@ -317,6 +355,7 @@ def analyze(p, plan, args):
             entry["passages"] = passages(source.read_text(encoding="utf-8"),query)
             entry["local_source"] = filename
     save(p/"out"/"reading-list.json", review)
+    write_report(p, reconcile(p, works, read(p/"repos.json", [])))
     print("Wrote ranking, suggested follow-up searches and reading list. Review evidence before drafting claims.")
 
 
@@ -351,7 +390,7 @@ def update(p, plan, args):
     out = p/"out"/"updates"/dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     save(out/"changes.json", report)
     write_jsonl(out/"candidates.jsonl", after)
-    for name in ("works.json", "meta.json", "analysis.json", "repos.json", "portals.json"):
+    for name in ("works.json", "meta.json", "analysis.json", "repos.json", "portals.json", "review.json", "plan.json"):
         if (p/name).exists():
             shutil.copy2(p/name, out/name)
     if args.resources and not args.offline:
@@ -380,7 +419,7 @@ def update(p, plan, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
-                                         "build", "update", "benchmark", "audit", "run",
+                                         "build", "update", "benchmark", "audit", "run", "reconcile",
                                          "request", "receive", "revise"])
     parser.add_argument("project", type=Path)
     parser.add_argument("--topic")
@@ -412,6 +451,10 @@ def main():
         return review_fulltext(p, args, invoke)
     if cmd == "init":
         return init(p, args)
+    if cmd == "reconcile":
+        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
+        write_report(p, result)
+        return int(bool(result["issues"]) and args.strict)
     if cmd == "benchmark":
         return invoke(p, "benchmark", ".", args.gold.resolve() if args.gold else "gold.json", args.dataset)
     if cmd in ("check", "build"):
@@ -440,13 +483,24 @@ def main():
     plan.setdefault("topic", read(p/"meta.json").get("title") or p.name)
     plan.setdefault("mode", "standard")
     plan.setdefault("queries", [])
+    authored_queries = list(plan["queries"])
     if plan.get("concepts"):
         for q in concept_queries(plan["concepts"], plan.get("sources", ["pubmed", "europepmc"])):
             if q not in plan["queries"]:
                 plan["queries"].append(q)
+    for q in target_queries(plan):
+        if q not in plan["queries"]:
+            plan["queries"].append(q)
     if cmd == "audit":
         pools(p, plan)
-        return audit(p, plan, lambda q: paths(p, q, plan["mode"]), args.screened)
+        audit(p, plan, lambda q: paths(p, q, plan["mode"]), args.screened)
+        if args.strict:
+            flow = screening_flow(p, args.screened, pools(p, plan))
+            if not flow or flow["pending"] or flow["unexplained"]:
+                raise ValueError("Complete screening and exclusions for the current pool before strict audit")
+        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
+        write_report(p, result)
+        return int(bool(result["issues"]) and args.strict)
     if cmd in ("search", "run"):
         if args.offline and any(q["source"] != "local" for q in plan["queries"]):
             raise ValueError("offline search requires a local plan")
@@ -455,16 +509,24 @@ def main():
             if code:
                 break
             records = merge(pools(p, plan))
-            extra = followup(plan, records, 5)
+            extra = followup(plan, records, 5, *reviewed_seeds(p, args.screened))
             if not extra:
+                print("No eligible new seeds. Review out/suggestions.json and add targeted queries.")
                 break
             for q in extra:
                 q["round"] = "expansion-" + str(len(plan["queries"]))
-            plan["queries"].extend(extra)
-            save(p/"plan.json",plan)
-            code = search(p, plan)
+            # Failed exploratory rounds must not make the original plan impossible to resume.
+            code = search(p, dict(plan, queries=extra))
             if code:
+                stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                save(p/"out"/"failed-expansions"/(stamp+".json"), [
+                    read(paths(p, q, plan["mode"])[1], dict(query=q, status="unknown")) for q in extra])
+                print("Incomplete expansion saved in out/failed-expansions. Base plan unchanged. "
+                      "Inspect and retry, or rerun without --rounds and disclose the gap.")
                 break
+            plan["queries"].extend(extra)
+            authored_queries.extend(extra)
+            save(p/"plan.json", dict(plan, queries=authored_queries))
             previous = {dedup_key(r) for r in records}
             if not any(dedup_key(r) not in previous for r in merge(pools(p,plan))):
                 print("No new identities in this round. Stopping exploration, saturation not inferred.")

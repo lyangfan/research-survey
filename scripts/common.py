@@ -5,6 +5,7 @@ Only the Python standard library is used so the fetch helpers run anywhere.
 """
 import json
 import hashlib
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 import os
 import re
@@ -28,6 +29,24 @@ QUOTA_RE = re.compile(r"insufficient budget|quota (exceeded|exhausted)|daily (li
 
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
+
+
+def _notify_quota():
+    """Tell the survey driver that retries for this provider are exhausted."""
+    signal = os.environ.get("SURVEY_LIMIT_SIGNAL")
+    if signal:
+        Path(signal).touch()
+
+
+def _retry_delay(header, fallback):
+    if header and header.isdigit():
+        return int(header)
+    if header:
+        try:
+            return max(0, parsedate_to_datetime(header).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return fallback
 
 
 def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40, data=None,
@@ -92,15 +111,23 @@ def http_get(url, params=None, headers=None, retries=4, backoff=3.0, timeout=40,
             except Exception:
                 e.body_text = ""
             if e.code == 429 and QUOTA_RE.search(e.body_text):
+                _notify_quota()
                 log(f"[http] 429 quota/budget exhausted on {endpoint}… (not retrying)")
                 raise
             if e.code in (429, 500, 502, 503, 504) and i < retries:
                 ra = e.headers.get("Retry-After")
-                wait = float(ra) if ra and ra.isdigit() else backoff * (2 ** i)
+                wait = _retry_delay(ra, backoff * (2 ** i))
+                if ra and wait > max_wait:
+                    if e.code == 429:
+                        _notify_quota()
+                    log("[http] Retry-After exceeds wait budget, stopping this request")
+                    raise
                 log(f"[http] {e.code} on {endpoint}… retry in {min(wait, max_wait):.0f}s ({i + 1}/{retries})")
                 if _sleep_or_give_up(wait):
                     continue
                 log("[http] deadline reached, giving up")
+            if e.code == 429:
+                _notify_quota()
             raise
         except (urllib.error.URLError, TimeoutError, socket.timeout) as e:
             last = e

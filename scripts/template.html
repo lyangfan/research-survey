@@ -129,6 +129,7 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 0 40px
 @media (max-width:1000px){.layout{grid-template-columns:1fr}nav.toc{position:relative;max-height:none}.stats,.phases{grid-template-columns:repeat(2,1fr)}.kf-grid,.dgrid,.tgrid,.mapbox,.grid2,.two-col{grid-template-columns:1fr}.refs{columns:1}}
 .hidden{display:none!important}
 {{READER_CSS}}
+{{GUIDE_CSS}}
 </style>
 </head>
 <body>
@@ -164,19 +165,18 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 0 40px
 <div class="phases">{{PHASES}}</div>
 <div class="chips" id="evcats"></div>
 <div class="tl" id="tl"></div>
-<h3 style="margin-top:26px" id="c-period-title"></h3>
+<div class="yr-head"><h3 id="c-period-title"></h3><div id="period-mode" class="yr-controls"></div></div><p id="period-note"></p>
 <div id="c-half" class="chart"></div>
 </section>
 
-<section id="explore" data-req="works"><h2>{{L_sec_explore}}</h2><div id="views" class="chips"></div><p id="chart-note" class="sdesc"></p><div id="network"></div><div id="graph-legend"></div></section>
-<section id="taxonomy"><h2>{{L_sec_taxonomy}}</h2>
-<p class="sdesc">{{L_desc_taxonomy}}</p>
-<div id="c-tree"></div>
-<div class="dgrid">{{DIRCARDS}}</div>
+<section id="explore" data-req="works"><h2>{{L_sec_explore}}</h2><div id="views" class="chips"></div><div id="heat-mode" class="yr-controls"></div><p id="chart-note" class="sdesc"></p><div id="network"></div><div id="graph-legend"></div></section>
+<section id="taxonomy" data-req="works">
+<div class="g-top"><h2>{{L_sec_taxonomy}}</h2><div id="g-modes" class="g-switch"></div></div>
+<div id="g-content"></div>
 </section>
-
 <section id="works" data-req="works"><h2>{{L_sec_works}}</h2>
 <p class="sdesc">{{L_desc_works}}</p>
+<div id="resource-review"></div>
 <div class="chips" id="wdirs"></div>
 <div class="toolbar">
  <input id="wq" placeholder="{{L_search_ph}}">
@@ -263,6 +263,7 @@ const textStyle={fontFamily:'Noto Sans CJK SC, PingFang SC, Microsoft YaHei, san
 const ACTC=['#16a34a','#0284c7','#ca8a04','#dc2626'];
 
 // ---------- hide empty sections, number sections, build TOC ----------
+if(DATA.review?.targets.length||DATA.review?.followup)$('scope')?.removeAttribute('data-req');
 const P=DATA.portals||[];
 // directions marked repo_expected:false (wet-lab / experimental): no code repos by design -> note + non-code resources
 const NOREPO=DK.filter(k=>DIRS[k].repo_expected===false),RDIRS=R.some(r=>r.dirs);
@@ -301,101 +302,7 @@ function renderTL(){
  document.getElementById('tl').innerHTML=h||`<p>${L.no_events}</p>`;
 }
 if(has.events)renderTL();
-(function(){
- const [y0,y1]=DATA.years,per=DATA.period,bins=[];
- for(let y=y0;y<=y1;y++){if(per==='year')bins.push(String(y));else if(per==='quarter'){for(let q=1;q<=4;q++)bins.push(y+'Q'+q)}else{bins.push(y+'H1');bins.push(y+'H2')}}
- const idx=d=>{const y=+d.slice(0,4),m=+(d.slice(5,7)||'1');const k=per==='year'?String(y):per==='quarter'?y+'Q'+Math.ceil(m/3):y+(m<=6?'H1':'H2');return bins.indexOf(k)};
- const lab=b=>per==='half'?b.replace('H1',' '+L.h1).replace('H2',' '+L.h2):b;
- document.getElementById('c-period-title').textContent=L.chart_period.replace('{period}',L['period_'+per]||per);
- if(!has.works){document.getElementById('c-half').classList.add('hidden');return}
- const series=DK.map(k=>{const arr=bins.map(()=>0);W.forEach(w=>{if(w.primary===k){const i=idx(w.date);if(i>=0)arr[i]++}});return{name:DIRS[k].short,type:'bar',stack:'a',data:arr,itemStyle:{color:DC[k]},emphasis:{focus:'series'}}});
- mk('c-half').setOption({textStyle,tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},legend:{top:0,type:'scroll'},grid:{left:40,right:20,top:48,bottom:30},xAxis:{type:'category',data:bins.map(lab)},yAxis:{type:'value',name:L.count_axis,minInterval:1},series});
-})();
-
-// ---------- taxonomy tree ----------
-(function(){
- const n=DATA.treeLeaves,TS=DATA.treeSort,CROSS=DATA.treeCross,OVF=DATA.treeOverflow;
- const byDate=(a,b)=>a.date.localeCompare(b.date);
- // up to k works from a pool by tree_sort: citations = most cited, recent = peer-reviewed newest,
- // spread = peer-reviewed spaced evenly over time
- function sortPick(pool0,k){
-  if(k<=0||!pool0.length)return[];
-  const rest=pool0.slice();
-  if(TS==='citations')return rest.sort((a,b)=>((b.citations||0)-(a.citations||0))||(b.peer-a.peer)||byDate(a,b)).slice(0,k);
-  if(TS==='recent')return rest.sort((a,b)=>(b.peer-a.peer)||b.date.localeCompare(a.date)).slice(0,k);
-  const pool=(rest.filter(w=>w.peer).length>=k?rest.filter(w=>w.peer):rest).sort(byDate);
-  if(pool.length<=k)return pool;const ix=new Set();for(let i=0;i<k;i++)ix.add(k===1?0:Math.round(i*(pool.length-1)/(k-1)));return[...ix].map(i=>pool[i]);
- }
- // Leaf rule (documented in references/taxonomy-and-teams.md):
- //  1. featured works whose PRIMARY direction (primary_dir, else first of dirs) is this one, all of them,
- //     even beyond tree_leaves (tree_featured_overflow:"cap" truncates them to tree_leaves instead);
- //  2. free slots up to tree_leaves: this direction's own non-featured works (by tree_sort);
- //  3. still free (tree_cross:"fill", default): cross-tagged works, featured first; never with tree_cross:"none";
- //  4. a final "+N" leaf counts the direction's works not drawn (click -> works table filtered to it).
- function pick(k){
-  const all=W.filter(w=>dl(w.dirs).includes(k)),own=all.filter(w=>w.primary===k),cross=all.filter(w=>w.primary!==k);
-  let out=own.filter(w=>w.featured).sort(byDate);if(OVF==='cap')out=out.slice(0,n);
-  out=out.concat(sortPick(own.filter(w=>!w.featured),n-out.length));
-  if(CROSS!=='none'&&out.length<n){const cf=cross.filter(w=>w.featured).sort(byDate).slice(0,n-out.length);out=out.concat(cf,sortPick(cross.filter(w=>!w.featured),n-out.length-cf.length))}
-  return{ws:out.sort(byDate),hidden:all.length-out.length};
- }
- const short=s=>{s=String(s||'');let w=0,o='',b=0;for(const ch of s){const dw=/[\u2e80-\uffff]/.test(ch)?2:1;if(w+dw>40){const cut=(b?o.slice(0,b):o).trimEnd();return (cut||o)+'…'}o+=ch;w+=dw;if(/[\s\-/]/.test(ch)||/[\u2e80-\uffff]/.test(ch))b=o.length}return o};
- const el=document.getElementById('c-tree');
- const cx=document.createElement('canvas').getContext('2d');
- const tw=(s,px,b)=>{cx.font=(b?'bold ':'')+px+'px '+textStyle.fontFamily;return Math.max(0,...String(s).split('\n').map(x=>cx.measureText(x).width))};
- // line-wrap a direction name ourselves: break between words / CJK characters, keep an opening bracket with the
- // next unit and closing punctuation with the previous one, so a lone ")" never ends up on its own line
- const OPEN='([{（［【「『《〈“‘',CLOSE=')]}）］】」』》〉”’,，.。:：;；!！?？、%％·';
- const WORD=/[A-Za-z0-9\-\/+.&'_]/;
- function units(s){const t=[],a=[...s];let i=0;
-  while(i<a.length){if(WORD.test(a[i])){let w='';while(i<a.length&&WORD.test(a[i]))w+=a[i++];t.push(w)}else t.push(a[i++])}
-  const g=[];
-  for(const x of t){const last=g.length?g[g.length-1]:'';
-   if(last&&(CLOSE.includes(x)||x===' '))g[g.length-1]+=x;else if(last&&OPEN.includes(last.slice(-1)))g[g.length-1]+=x;else g.push(x)}
-  return g}
- function wrap(s,maxW,px,b){return String(s).split('\n').map(line=>{const out=[];let cur='';
-  for(const u of units(line)){const c2=cur+u;if(cur&&tw(c2.trimEnd(),px,b)>maxW){out.push(cur.trimEnd());cur=u.trimStart()}else cur=c2}
-  if(cur)out.push(cur.trimEnd());return out.join('\n')}).join('\n')}
- const picks=DK.map(k=>[k,pick(k)]);
- const leafName=w=>(w.featured?'★ ':'')+short(workLabel(w));
- const rootW=tw(DATA.taxRoot,15,true)+20,leafMax=Math.max(40,...picks.flatMap(([k,p])=>p.ws.map(w=>tw(leafName(w),12)))),dirMax=Math.max(40,...DK.map(k=>tw(DIRS[k].name,12.5,true)));
- // narrow screens (<520px): the root label (= report topic, shown in the page title anyway) is hidden to give the
- // direction names room; hover the root node for it
- function geom(w){const narrow=w<520,leafW=Math.min(leafMax,Math.max(90,w*(narrow?0.33:0.36))),left=narrow?16:Math.min(rootW+16,w*0.3),right=leafW+22;
-  return{narrow,leafW,left,right,dirW:Math.max(56,Math.min(dirMax,(w-left-right)/2-18))}}
- // height: ECharts spaces leaves evenly (gap 1 between siblings, 2 between branches), so a branch with n leaves gets
- // about n+1 gaps of vertical room; size the gap so every (wrapped) direction name fits, else names overlap on narrow screens
- function treeH(w){const g=geom(w),ns=picks.map(([k,p])=>Math.max(1,p.ws.length+(p.hidden?1:0))),N=ns.reduce((a,b)=>a+b,0),D=ns.length;
-  const span=Math.max(1,N+D-2);let u=26*N/span;
-  picks.forEach(([k],i)=>{u=Math.max(u,(wrap(DIRS[k].name,g.dirW,12.5,true).split('\n').length*16+8)/(ns[i]+1))});
-  return Math.max(360,Math.round(u*span+40))}
- el.style.height=treeH(el.clientWidth||800)+'px';
- const c=mk('c-tree');  // after the height is set, so the chart gets the full canvas
- function leaf(x,k){const cr=x.primary!==k;
-  return{name:leafName(x),full:workLabel(x),
-   status:x.status+(x.featured?' · ★ '+L.featured_tip:'')+(cr?' · '+L.tree_cross_tip.replace('{dir}',(DIRS[x.primary]||{}).short||x.primary):''),
-   itemStyle:{color:x.featured&&!cr?DC[k]:'#fff',borderColor:DC[k],borderType:cr?'dashed':'solid'},label:cr?{color:'#6b7280'}:undefined}}
- const moreLeaf=(k,h)=>({name:L.tree_more.replace('{n}',h),more:k,itemStyle:{color:'#e2e8f0',borderColor:'#64748b',borderType:'dotted'},label:{color:'#64748b',fontStyle:'italic'}});
- function layoutTree(){
-  const w=el.clientWidth||800,{narrow,leafW,left,right,dirW}=geom(w);
-  const rootTxt=wrap(DATA.taxRoot,Math.max(48,left-26),15,true);
-  // the node name stays the plain direction name (ECharts matches nodes by name on re-layout; a changed name
-  // would remove + re-add the node and leave a fading ghost label); the wrapped text comes from the formatter
-  const children=picks.map(([k,p])=>{const wn=wrap(DIRS[k].name,dirW,12.5,true);return{name:DIRS[k].name,dk:k,itemStyle:{color:DC[k],borderColor:DC[k]},label:{color:'#111',fontWeight:'bold',formatter:()=>wn},
-   children:p.ws.map(x=>leaf(x,k)).concat(p.hidden?[moreLeaf(k,p.hidden)]:[])}});
-  const tip=p=>p.data.more?esc(L.tree_more_tip):p.data.full?`<b>${esc(p.data.full)}</b><br>${esc(p.data.status)}`:(p.data.dk?`<b>${esc(DIRS[p.data.dk].name)}</b><br>${esc(DIRS[p.data.dk].en)}<br>${L.tree_click}`:esc(p.name));
-  c.setOption({textStyle,tooltip:{trigger:'item',formatter:tip},
-   series:[{type:'tree',data:[{name:DATA.taxRoot,itemStyle:{color:'#097869'},label:{show:!narrow,formatter:()=>rootTxt,lineHeight:19,fontSize:15,fontWeight:'bold',color:'#fff',backgroundColor:'#097869',padding:[8,10],borderRadius:8,width:null,overflow:'none'},children}],top:10,left,bottom:10,right,symbolSize:11,initialTreeDepth:2,expandAndCollapse:false,
-    label:{position:'left',verticalAlign:'middle',align:'right',fontSize:12.5,lineHeight:16,overflow:'none'},leaves:{label:{position:'right',align:'left',color:'#374151',fontSize:12,width:leafW,overflow:'truncate',ellipsis:'…'}},lineStyle:{color:'#c7d2fe',width:1.4,curveness:.5},animationDuration:500,animationDurationUpdate:0}]});
- }
- // re-layout only when the WIDTH changes (full-page screenshots / mobile URL bars change the height and would
- // otherwise restart the node animation and leave nodes mid-flight)
- let lastW=el.clientWidth;layoutTree();
- window.addEventListener('resize',()=>{const w=el.clientWidth;if(Math.abs(w-lastW)<2)return;lastW=w;
-  const h=treeH(w)+'px';if(el.style.height!==h){el.style.height=h;c.resize()}layoutTree()});
- c.on('click',p=>{const k=p.data&&(p.data.dk||p.data.more);if(k){filterDir(k);document.getElementById('works').scrollIntoView()}});
-})();
-
+{{YEARS_JS}}
 // ---------- works table ----------
 let wSort={k:'date',d:-1};
 // "2026-08-06" -> "2026-" + "08-06": may wrap at the hyphen but never overflows into the next column
@@ -405,8 +312,8 @@ document.querySelectorAll('#wdirs .chip').forEach(ch=>ch.onclick=()=>filterDir(c
 if(W.some(w=>w.featured)){const o=document.createElement('option');o.value='f';o.textContent=L.featured_only;document.getElementById('wst').appendChild(o)}
 const yearPicker=document.getElementById('wyr');
 const documentDates=DATA.documentDates;
-yearPicker.setAttribute('aria-label',documentDates?tr('按记录年或引用年筛选','Filter by record or citation year'):tr('按首发年或引用年筛选','Filter by first public or citation year'));
-for(const [prefix,key,label] of [['','date',documentDates?tr('记录','Record'):tr('首发','First public')],['cite:','citationYear',tr('引用','Citation')]]){
+yearPicker.setAttribute('aria-label',documentDates?tr('按记录年份筛选','Filter by record year'):tr('按首发年、期刊年或引用年筛选','First public, journal or citation year'));
+for(const [prefix,key,label] of [['','date',documentDates?tr('记录','Record'):tr('首发','First public')],['pub:','journalYear',tr('期刊','Journal')],...documentDates?[]:[['cite:','citationYear',tr('引用','Citation')]]]){
  const counts=new Map();
  for(const w of W){
   const y=String(w[key]||'').slice(0,4);
@@ -425,15 +332,16 @@ function filterDir(k,only=false){primaryOnly=only;wDir=k;document.querySelectorA
 document.querySelectorAll('#wt th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;wSort={k,d:wSort.k===k?-wSort.d:(k==='date'?-1:1)};renderW()});
 function renderW(){
  const q=document.getElementById('wq').value.trim().toLowerCase(),st=document.getElementById('wst').value,yr=document.getElementById('wyr').value;
- const citation=yr.startsWith('cite:'),year=yr.replace(/^cite:/,'');
- const displayDate=w=>citation?w.citationYear:w.date;
- document.querySelector('#wt th[data-k="date"]').textContent=(citation?tr('引用年','Citation'):L.th_date)+(wSort.k==='date'?(wSort.d===1?' ▴':' ▾'):'');
- let ws=W.filter(w=>inDir(w)&&(!primaryOnly||w.primary===wDir)&&(!favoritesOnly||saved.has(w.id))&&(!landmarksOnly||w.featured)&&(st===''||(st==='f'?w.featured:String(+w.peer)===st))&&(!year||String(displayDate(w)||"").startsWith(year))&&(!q||[w.name,w.title,w.inst,w.contrib,w.status,w.authors,w.doi,w.pmid,w.arxiv,w.venue,w.datasets,w.method,w.dirs].join(' ').toLowerCase().includes(q)));
+ const citation=yr.startsWith('cite:'),journal=yr.startsWith('pub:'),year=yr.replace(/^(cite|pub):/,'');
+ const displayDate=w=>citation?w.citationYear:journal?journalYear(w):w.date;
+ document.querySelector('#wt th[data-k="date"]').textContent=(citation?tr('引用年','Citation'):journal?tr('期刊年','Journal'):documentDates?L.th_date:tr('首发日期','First public'))+(wSort.k==='date'?(wSort.d===1?' ▴':' ▾'):'');
+ let ws=W.filter(w=>inDir(w)&&(!primaryOnly||w.primary===wDir)&&(!favoritesOnly||saved.has(w.id))&&(!landmarksOnly||w.featured)&&(st===''||(st==='f'?w.featured:String(+w.peer)===st))&&(!year||String(displayDate(w)||"").startsWith(year))&&(!q||matchWork(w,q)));
  const sortKey=w=>wSort.k==='name'?workLabel(w):wSort.k==='date'?String(displayDate(w)||''):String(w[wSort.k]??'');
- ws.sort((a,b)=>sortKey(a).localeCompare(sortKey(b),'zh')*wSort.d);
+ const rank=w=>q&&normSearch(w.name)===normSearch(q)?0:1;
+ ws.sort((a,b)=>rank(a)-rank(b)||sortKey(a).localeCompare(sortKey(b),'zh')*wSort.d);
  document.getElementById('wcount').textContent=L.count.replace('{n}',ws.length).replace('{p}',ws.filter(w=>w.peer).length);
  wsFiltered=ws;
- document.querySelector('#wt tbody').innerHTML=ws.slice(0,limit).map(w=>`<tr><td class="wd">${dseg(displayDate(w))}</td><td class="wn">${w.featured?`<span class="feat" title="${esc(L.featured_tip)}">★</span>`:''}<a class="nm" href="${safeUrl(w.url)}" target="_blank" rel="noopener" title="${esc(workTip(w))}">${esc(workLabel(w))}</a>${w.preprint_url?`<a class="pre-link" href="${safeUrl(w.preprint_url)}" target="_blank" rel="noopener">[${esc(L.preprint_link)}]</a>`:''}${workActions(w)}</td><td class="wdirs">${dtags(w.dirs)}</td><td class="wi">${esc(w.inst)}</td><td class="ws"><span class="tag ${w.peer?'peer':'pre'}">${esc(w.status)}</span></td><td class="wc">${esc(w.contrib)}</td></tr>`).join('');
+ document.querySelector('#wt tbody').innerHTML=ws.slice(0,limit).map(w=>`<tr><td class="wd">${dseg(displayDate(w))}</td><td class="wn">${w.featured?`<span class="feat" title="${tr('代表作','Featured')}">★</span>`:''}<button class="w-short" data-work="${indexes.get(w)}">${esc(w.name)}</button>${pubStamp(w)}<a class="nm" href="${safeUrl(w.url)}" target="_blank" rel="noopener" title="${esc(workTip(w))}">${esc(workLabel(w))}</a>${w.preprint_url?`<a class="pre-link" href="${safeUrl(w.preprint_url)}" target="_blank" rel="noopener">[${esc(L.preprint_link)}]</a>`:''}${workActions(w)}</td><td class="wdirs">${dtags(w.dirs)}</td><td class="wi">${esc(w.affiliations?.length?w.affiliations.join(' · '):w.inst)}</td><td class="ws"><span class="tag ${w.peer?'peer':'pre'}">${esc(w.status)}</span></td><td class="wc">${esc(w.contrib)}</td></tr>`).join('');
  if($('more'))$('more').hidden=limit>=ws.length;
 }
 renderW();
@@ -540,6 +448,7 @@ const secs=[...document.querySelectorAll('main section:not(.hidden)')],links=[..
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){links.forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id))}}),{rootMargin:'-40% 0px -55% 0px'});
 secs.forEach(s=>io.observe(s));
 {{READER_JS}}
+{{GUIDE_JS}}
 window.__SURVEY_READY__=true;
 </script>
 </body></html>

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add question-led reading guides, complete primary landmarks, searchable aliases and affiliations, and separate first-public, journal issue and citation years.
+- Check mixed Boolean groups, run individual name probes and report pre-merge identifier ranks. Pause remaining requests for a rate-limited provider.
+- Reconcile paper-level code, data and other outputs against reviewed source files and visible repositories. Export a resource ledger and show unresolved evidence in the report.
+
 - Exercise 18 topics and six modes offline. Add optional live retrieval probes, year checks and cached replay.
 - Support local bilingual terms, optional title ranking and title queries. Check conflicting identifiers, species, collective authors and year differences before publication.
 - Separate public access hints, failed lookups and outstanding requests. Add optional Europe PMC lookups, read-only Zotero Desktop matching and folder intake.

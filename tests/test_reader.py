@@ -248,3 +248,82 @@ class Reader(unittest.TestCase):
             self.assertNotIn("private passage",p.content())
             self.assertEqual(p.locator("#request-list article").count(),1)
             browser.close()
+
+    def test_reading_guide_and_resources(self):
+        import json
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            root = Path(tmp)
+            sample = ROOT/"examples"/"agent-science-mini"
+            for name in ("repos.json","teams.json","timeline.json","analysis.json"):
+                shutil.copyfile(sample/name, root/name)
+            meta = json.loads((sample/"meta.json").read_text(encoding="utf-8"))
+            works = json.loads((sample/"works.json").read_text(encoding="utf-8"))
+            key = meta["start_direction"] = "IDEA"
+            d = next(d for d in meta["directions"] if d["key"]==key)
+            d["guide"] = dict(tab="长名称与方法", headline="可观察的结论",
+                focus=[dict(id=i,steps=["Source","Evaluation"],lead="Evidence",caveat="Scope")
+                       for i in ("co-scientist","moose")],
+                path=[["moose","Other method","Test note"]])
+            item = next(w for w in works if w["id"]=="co-scientist")
+            item.update(aliases=["Artificial test name"], affiliations=["Secondary affiliation"])
+            item["dirs"].append("LAB")
+            review=dict(resources={w["id"]:dict(status="unknown",note="Abstract only") for w in works},
+                        targets={"Example":dict(status="pending",reason="Check archive")})
+            review["resources"][item["id"]]=dict(status="partial",note="Supplement only",
+                links=[dict(role="Archive",url="https://example.org/data")])
+            for name, data in dict(meta=meta,works=works,review=review,
+                                   plan=dict(targets=[dict(name="Example",source="local")])).items():
+                (root/(name+".json")).write_text(json.dumps(data),encoding="utf-8")
+            out = root/"guide.html"
+            build.render(root, str(out), no_download=True, strict=True, no_map=True)
+            browser = pw.chromium.launch()
+            p = browser.new_page(viewport={"width":1450,"height":900})
+            p.set_default_timeout(4500)
+            p.context.set_offline(True)
+            errors = []
+            p.on("pageerror",lambda e:errors.append(str(e)))
+            p.goto(out.as_uri()+"#taxonomy")
+            p.wait_for_function("window.__SURVEY_READY__")
+            p.add_style_tag(content="html,*{scroll-behavior:auto!important;transition:none!important}")
+            self.assertIn("Check archive",p.locator("#scope").inner_text())
+            self.assertEqual(p.locator(".g-page:visible").count(),1)
+            self.assertEqual(p.locator(".is-current .g-card").count(),2)
+            p.locator('[data-pair="IDEA"]').click()
+            self.assertEqual(p.locator("#matrix th").count(),3)
+            p.keyboard.press("Escape")
+            p.locator('.is-current .g-card h4 button').first.click()
+            self.assertIn("Supplement only",p.locator("#drawer").inner_text())
+            self.assertEqual(p.locator("#drawer .res-info a").get_attribute("href"),"https://example.org/data")
+            p.keyboard.press("Escape")
+            p.locator('[data-mode="tree"]').click()
+            self.assertEqual(p.locator("[data-leaf]").count(),len(works))
+            self.assertEqual(p.locator('[data-cross="co-scientist"]').count(),1)
+            p.locator('#g-titles').check()
+            self.assertIn(item["title"],p.locator('[data-leaf="co-scientist"]').inner_text())
+            p.locator('[data-select="LAB"]').click()
+            self.assertIn("2026",p.locator('.is-current .g-jump').inner_text())
+            p.locator('.is-current .g-jump').click()
+            self.assertEqual(p.locator("#wyr").input_value(),"pub:2026")
+            self.assertEqual(p.locator("#wt tbody tr").count(),1)
+            p.locator('[data-primary="LAB"]').click()
+            self.assertEqual(p.locator("#wt tbody tr").count(),1)
+            self.assertEqual(p.locator("#wyr").input_value(),"")
+            p.locator("#wdirs [data-d='']").click()
+            p.locator("#wq").fill("Artificial secondary")
+            self.assertEqual(p.locator("#wt tbody tr").count(),1)
+            p.locator("#heat-mode [data-basis='journalYear']").click()
+            self.assertEqual(p.locator("#period-mode [data-basis='journalYear']").get_attribute("aria-pressed"),"true")
+            self.assertIn("2",p.locator("#chart-note").inner_text())
+            p.locator("#resource-review summary").click()
+            self.assertEqual(p.locator(".res-list button").count(),len(works))
+            p.locator("#theme").click()
+            for width in [1024,768,390,320]:
+                p.set_viewport_size({"width":width,"height":844})
+                for tab in p.locator('#g-tabs button').all():
+                    tab.click()
+                    self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width+2)
+            p.emulate_media(media="print")
+            self.assertEqual(p.locator(".g-page:visible").count(),len(meta["directions"]))
+            self.assertEqual(errors,[])
+            browser.close()

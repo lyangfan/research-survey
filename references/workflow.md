@@ -36,7 +36,9 @@ python survey.py audit survey-data
 python survey.py draft survey-data
 # 审核 works_draft.json，将审定的数据整理为 works.json，补齐方向与来源
 python survey.py analyze survey-data
-# 根据阅读材料编写 analysis.json 和 narrative/*.html
+# 填写 review.json，核对导读、analysis.json 和 narrative/*.html
+python survey.py audit survey-data --strict
+python survey.py reconcile survey-data --strict
 python survey.py check survey-data --strict
 python survey.py build survey-data --strict
 ```
@@ -51,20 +53,22 @@ python survey.py build survey-data --strict
   "mode": "standard",
   "concepts": [["single-cell", "single cell"], ["foundation model", "pretrained model"]],
   "sources": ["pubmed", "europepmc"],
+  "targets": [{"name":"scGPT","source":"europepmc","direction":"MODEL","max":25}],
   "queries": [
-    {"source":"europepmc","query":"TITLE:scGPT","strategy":"name","round":"named","direction":"MODEL","max":25},
     {"source":"refs","seeds":["10.1038/s41592-024-02201-0"],"strategy":"snowball:refs","round":"reviews"},
     {"source":"repo-cites","seeds":["bowang-lab/scGPT"],"strategy":"repo-cite","round":"repositories"}
   ]
 }
 ```
 
+- 按[覆盖核查与导读](review.md)填写 `targets` 与 `review.json`。检索后 `audit` 另存 `out/named-search.json`，可以逐条核对名称检索的原始命中。补查后重新筛选并再次审计。
+- 直接检索源耗尽 HTTP 429 重试或收到超出等待预算的限流要求时，当前批次暂缓该来源的后续请求，其他来源继续。`deferred` 表示没有执行。待限流解除后可直接续跑，或保留失败日志，明确登记替代来源和缺口。不能把失败或暂缓记为零命中。
 - 中文选题可在计划中写 `"ranking_terms": ["single cell", "foundation model"]` 用于本地排序。概念词也参与排序。默认 `"ranking_focus":"topic"`，按标题和摘要整体评分。已知目标时可设 `"ranking_focus":"title"`，在同一词频统计下等权结合标题分和整体分。`--query` 覆盖本地排序词。两种模式均不自动翻译或发出查询。
 - 普通检索漏掉已知工作时，追加标题词查询。示例为 `{"source":"pubmed","query":"3000 rice genomes project","field":"title","number_variants":true,"strategy":"title","round":"supplement"}`。PubMed 和 Europe PMC 按词取交集，`number_variants` 另试千分位写法，仅对这两种标题检索使用。作者、期刊和布尔表达式留给普通检索。Crossref 可指定 `"field":"title"` 及 `"work_type":"proceedings-article"` 等类型。保留原检索避免丢掉非题名线索。
-- `analyze` 输出 `out/year-review.json` 供核对跨年记录。数据库的日期筛选可能同时命中在线日期、印刷日期或首次公开日期。逐条核实首发和引用年，报告中用年份下拉框分别检查两种计数。热力图始终按首发年份。
+- `analyze` 输出 `out/year-review.json` 供核对跨年记录。数据库的日期筛选可能同时命中在线日期、印刷日期或首次公开日期。逐条核实首发、在线和卷期。年度图可切换首发年和期刊年，文献表还可查引用年。
 - `concepts` 可选。同一组为同义词，组间为不同概念。按 `sources` 生成多组查询。`queries` 也可直接指定 `pubmed / europepmc / s2 / arxiv / openalex / crossref` 的检索式，以及 `refs / cites / page-ids / repo-cites` 的种子。检索方式由 `strategy` 标记。使用 `round` 区分轮次，`direction` 标明单一目标方向。先按实际执行顺序排列查询。
 - 对明确的时间范围，使用各库支持的 `from/to` 或 S2 的 `year`，同时填写 `meta.time_range`。具名检索与引文扩展可能返回窗口外记录，按首发日期筛选。严格构建拒绝范围外代表作。
-- 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，从相关候选挑选术语、引文种子和 PubMed 作者/机构。追加的查询保存在计划中。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。
+- 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，优先使用已有池中通过必收清单核对、计划内标识匹配或筛选通过的记录，跳过已排除项。无匹配时要求题名包含完整主题或命中每个概念组。再从中挑选术语、引文种子和 PubMed 作者或机构。成功追加的查询保存在计划中。失败的扩展批次单独存入 `out/failed-expansions/`，命令返回非零。可重试或改用其他来源，不带 `--rounds` 重跑原计划，并在 `review.followup` 说明处理。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。
 - `.survey/queries` 保存候选与逐条状态，`.survey/pages` 缓存已完成的 GET。`search` 跳过完整且内容指纹一致的输出，重试失败的查询。使用 `--refresh` 开新一轮，避免复用旧页面。`partial/failed` 返回 2，必须在报告中披露。`merge --allow-partial` 只供探索。审计拒绝不完整结果。`empty` 是已完成且零命中，未知来源的空文件不算有效轮次。
 - `audit` 自动生成 `out/recall.md`、`recall.tsv`、`saturation.md` 和 `coverage.md`，各自需要已核实清单、筛选表、成稿。人工补入的候选不能计为独立检索命中。连续两轮有效检索各自新增比例低于 5% 且至少有 5 篇相关论文才标记饱和。重复文件、缺失文件和失败轮次中断连续计数。
 - 再次合并会保留原表并把按 ID 继承决策的新表写入 `screening.next.csv`。核对后替换原表或传入 `--screened screening.next.csv`。`include` 填 1、0、空白分别表示纳入、排除、待审。检查 `out/flow.json` 的未审记录与缺少排除理由的记录，确认计数后可写入 `analysis.json` 的 `flow`。样本展示与全量检索分开说明。

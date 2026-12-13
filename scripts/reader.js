@@ -70,8 +70,9 @@ function button(parent,txt,action,id){
  if(id)b.id=id;$(parent).appendChild(b);return b;
 }
 if(W.length){
- button('cover-actions',tr('浏览代表作','Browse works')+icon('arrow'),()=>go('works'));
- button('cover-actions',icon('network')+tr('探索图谱','Explore atlas'),()=>go('explore'));
+ button('cover-actions',tr('方向导读','Reading guide')+icon('arrow'),()=>go('taxonomy'),'guide-jump');
+ button('cover-actions',tr('查文献','Works'),()=>go('works'));
+ button('cover-actions',icon('network')+tr('图谱','Atlas'),()=>go('explore'));
 }
 const workByID=new Map(W.map(w=>[w.id,w]));
 const byIndex=new Map(W.map((w,i)=>[w.id,i]));
@@ -215,20 +216,20 @@ function external(url,label){
  return url?`<a href="${safeUrl(url)}" rel="noopener" target="_blank">${esc(label)} ↗</a>`:'';
 }
 const attributes=[
- ['method','方法原理','Method'],['datasets','数据集','Datasets'],['requirements','数据需求','Requirements'],
+ ['title','正式题名','Title'],['method','方法原理','Method'],['datasets','数据集','Datasets'],['requirements','数据需求','Requirements'],
  ['strengths','优势','Strengths'],['limitations','局限','Limitations'],['use_case','适用场景','Use case'],
  ['conditions','评测条件','Evaluation'],['contrib','主要贡献','Contribution'],['status','发表状态','Status'],
- documentDates?['date','记录日期','Record date']:['date','首次公开','First public'],['citationYear','引用年份','Citation year'],['doi','DOI','DOI'],
- ['authors','作者','Authors'],['inst','机构','Institution'],['found_via','检索来源','Discovery'],
+ documentDates?['date','记录日期','Record date']:['date','首次公开','First public'],['published_online','期刊在线','Online'],['journalYear','期刊卷期年','Journal year'],['citationYear','引用年份','Citation year'],['locator','证据位置','Evidence location'],['doi','DOI','DOI'],
+ ['inst','主机构','Primary institution'],['affiliations','相关机构','Affiliations'],['authors','作者','Authors'],['found_via','检索来源','Discovery'],
  ['checked','核查日期','Checked']
 ];
 const showValue=v=>esc(Array.isArray(v)?v.join(' · '):v||'—');
 function showWork(w){
  const notes=entries.flatMap(c=>c.evidence.filter(e=>e.work===w.id).map(e=>`<div class="evidence-note"><b>${esc(c.text)}</b><p>${esc(e.finding)}</p>
   ${stance[e.stance||'support']} · ${level[e.level]} · ${external(e.url||w.url,e.locator)}</div>`));
- $('detail').innerHTML=`<div class="byline">${tr('文献','WORK')} / ${w.refNumber}</div><h2>${esc(workLabel(w))}</h2>
+ $('detail').innerHTML=`<div class="byline">${documentDates?tr('材料','RECORD'):tr('文献','WORK')} / ${w.refNumber} &nbsp; · &nbsp; ${esc(w.name)}</div><h2>${esc(workLabel(w))}</h2>
  <div class="ref-link">${external(w.url,tr('原文','Source'))} ${external(w.verification_url,tr('核查来源','Verification'))} ${external(w.preprint_url,tr('预印本','Preprint'))}</div>
- ${notes.join('')}<dl>${attributes.filter(([k])=>w[k]).map(([k,z,a])=>`<dt>${tr(z,a)}</dt><dd>${showValue(w[k])}</dd>`).join('')}</dl>
+ ${availability(w)}${notes.join('')}<dl>${attributes.filter(([k])=>w[k]).map(([k,z,a])=>`<dt>${tr(z,a)}</dt><dd>${showValue(w[k])}</dd>`).join('')}</dl>
  <div class="tools">${workActions(w,false)}</div>`;
  if(!$('drawer').open)$('drawer').showModal();
  $('drawer').scrollTop=0;
@@ -264,11 +265,11 @@ function updateActions(){
  $('favorites').setAttribute('aria-pressed',String(favoritesOnly));
  $('landmarks').setAttribute('aria-pressed',String(landmarksOnly));
 }
-$('wq').placeholder=tr('搜索标题、作者、DOI、机构、方法…','Search title, authors, DOI, institution, methods…');
+$('wq').placeholder=tr('搜索简称、标题、作者、DOI、机构、方法…','Search names, titles, authors, DOI, affiliations, methods…');
 $('wq').setAttribute('aria-label',$('wq').placeholder);
 $('wst').querySelector('option[value="f"]')?.remove();
 button('work-actions','',()=>{favoritesOnly=!favoritesOnly;updateActions();renderW()},'favorites');
-button('work-actions','★ '+tr('里程碑','Landmarks'),()=>{landmarksOnly=!landmarksOnly;updateActions();renderW()},'landmarks');
+button('work-actions','★ '+tr('代表作','Featured'),()=>{landmarksOnly=!landmarksOnly;updateActions();renderW()},'landmarks');
 button('work-actions','',()=>matrix(W.filter(w=>selected.has(w.id))),'compare-now');
 button('work-actions',tr('重置','Reset'),()=>{
  for(const id of ['wst','wyr','wq'])$(id).value='';
@@ -277,7 +278,7 @@ button('work-actions',tr('重置','Reset'),()=>{
 updateActions();
 $('work-actions').insertAdjacentHTML('beforeend',`<select id="format" aria-label="Export"><option value="bib">BibTeX</option><option value="ris">RIS</option><option value="csv">CSV</option></select>`);
 function download(){
- const ext=$('format').value,fields=['name','title','date','citationYear','doi','url','status','authors','contrib','found_via'];
+ const ext=$('format').value,fields=['name','title','date','published_online','journalYear','citationYear','inst','doi','url','status','authors','contrib','found_via'];
  const cell=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';
  const text=ext==='csv'?'\ufeff'+[fields.join(','),...wsFiltered.map(w=>fields.map(k=>cell(w[k])).join(','))].join('\r\n'):wsFiltered.map(w=>w[ext]).join('\n');
  const a=document.createElement('a');a.download='research-survey.'+ext;
@@ -300,7 +301,7 @@ function syncDirection(){
   DATA.cntWork=counts(W);DATA.cntTeam=counts(T);
   drawMap();drawCty();showCountry(Object.keys(DATA.cntTeam)[0]||Object.keys(DATA.cntWork)[0]||'—')
  }
- drawGraph();
+ document.dispatchEvent(new CustomEvent('atlasdirection',{detail:wDir}));drawPeriod();drawGraph();
 }
 const viewNames={
  heat:tr('年度热点','Trends'), cites:tr('论文引用','Citations'),builds_on:tr('方法演化','Lineage'),
@@ -315,7 +316,9 @@ for(const [v,label] of Object.entries(viewNames)){
 }
 function drawGraph(){
  if(!atlasChart)return;
- const pool=W.filter(inDir),dirs=DK.filter(k=>!wDir||k===wDir);
+ const dirs=DK.filter(k=>!wDir||k===wDir);
+ const pool=chartView==='heat'?W.filter(w=>dirs.includes(w.primary)&&yrValue(w)):W.filter(inDir);
+ $('heat-mode').hidden=chartView!=='heat';
  $('views').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.view===chartView));
  $('graph-legend').innerHTML='';
  $('network').hidden=chartView==='gaps'||!pool.length;
@@ -326,17 +329,17 @@ function drawGraph(){
   $('graph-legend').innerHTML=`<div class="tbl-wrap"><table><thead><tr>${[tr('问题','Question'),tr('依据','Evidence'),tr('下一步','Next step'),tr('风险','Risk')].map(t=>'<th>'+t+'</th>').join('')}</tr></thead>
    <tbody>${DATA.analysis.gaps.filter(c=>c.evidence.some(e=>inDir(workByID.get(e.work)))).map(c=>`<tr><td>${esc(c.text)}</td><td>${c.evidence.map(e=>cite(workByID.get(e.work),e)).join('')}</td><td>${esc(c.next_step)}</td><td>${esc(c.risk)}</td></tr>`).join('')}</tbody></table></div>`;return
  }
- atlasChart.resize();
+ if(atlasChart.getWidth()!==$('network').clientWidth||atlasChart.getHeight()!==$('network').clientHeight)atlasChart.resize();
  if(chartView==='heat'){
-  const years=[...new Set(pool.map(w=>w.date.slice(0,4)))].sort();
-  const cells=dirs.flatMap((k,y)=>years.map((yr,x)=>[x,y,pool.filter(w=>w.primary===k&&w.date.startsWith(yr)).length]));
-  $('chart-note').textContent=tr('按首发年份与主方向统计收录样本。点击色块查看对应论文。','Sample by first public year and primary direction. Select a cell to browse works.');
+  const years=[...new Set(pool.map(yrValue))].sort();
+  const cells=dirs.flatMap((k,y)=>years.map((yr,x)=>[x,y,pool.filter(w=>w.primary===k&&yrValue(w)===yr).length]));
+  $('chart-note').textContent=yearLegend(pool)+tr(' 点击色块，只看该年以此为主方向的记录。',' Select a cell for that year and primary direction.');
   atlasChart.setOption({textStyle,grid:{left:6,right:15,top:10,bottom:66,containLabel:true},
-   xAxis:{type:'category',data:years,splitArea:{show:true}},yAxis:{type:'category',data:dirs.map(k=>DIRS[k].short),axisLabel:{width:110,overflow:'truncate'}},
-   tooltip:{formatter:p=>esc(DIRS[dirs[p.value[1]]].name)+' · '+years[p.value[0]]+' · '+p.value[2]},
+   xAxis:{type:'category',axisLabel:{showMaxLabel:true,hideOverlap:true},data:years,splitArea:{show:true}},yAxis:{type:'category',data:dirs.map(k=>DIRS[k].short),axisLabel:{width:110,overflow:'truncate'}},
+   tooltip:{confine:true,formatter:p=>esc(DIRS[dirs[p.value[1]]].name)+' · '+years[p.value[0]]+' · '+p.value[2]},
    visualMap:{min:0,max:Math.max(1,...cells.map(x=>x[2])),precision:0,orient:'horizontal',bottom:4,left:'center',inRange:{color:['#e9f0ea','#93d2bf','#067263']}},
-   series:[{type:'heatmap',data:cells,label:{show:years.length<=20,formatter:p=>p.value[2]||'·'},itemStyle:{borderColor:'#fafbf7',borderWidth:3,borderRadius:6}}]},true);
-  atlasChart.on('click',p=>{if(!Array.isArray(p.value))return; $('wyr').value=years[p.value[0]];$('wq').value=$('wst').value='';favoritesOnly=landmarksOnly=false;updateActions();filterDir(dirs[p.value[1]],true);go('works')});
+   series:[{type:'heatmap',data:cells,label:{show:years.length<=20,formatter:p=>p.value[2]||'·'},itemStyle:{borderColor:'#fafbf7',borderWidth:3,borderRadius:6}}]},{replaceMerge:['series','xAxis','yAxis','visualMap','grid']});
+  atlasChart.on('click',p=>{if(!Array.isArray(p.value))return; openShelf(dirs[p.value[1]],true,(yearBasis==='date'?'':'pub:')+years[p.value[0]])});
   return
  }
  const nodes=new Map(),links=new Map();
@@ -369,10 +372,10 @@ function drawGraph(){
  $('chart-note').textContent=desc[chartView]+(pool.length>100?tr(' 图中最多取 100 项工作，里程碑优先。',' Up to 100 works, landmarks first.'):'');
  if(!nodes.size){$('network').hidden=true;$('graph-legend').textContent=tr('该方向暂无已记录的关系。','No recorded links for this direction.');return}
  const list=[...nodes.values()];
- atlasChart.setOption({textStyle,tooltip:{formatter:p=>esc(p.data.name||p.data.value)},series:[{type:'graph',layout:'circular',
+ atlasChart.setOption({textStyle,tooltip:{confine:true,formatter:p=>esc(p.data.name||p.data.value)},series:[{type:'graph',layout:'circular',
  circular:{rotateLabel:false},roam:true,center:['50%','50%'],zoom:.76,draggable:true,
  data:list,links:[...links.values()],label:{show:list.length<35,position:'bottom',width:115,overflow:'truncate'},
- emphasis:{focus:'adjacency',label:{show:true}},lineStyle:{color:'source',opacity:.42,curveness:.14},edgeSymbol:['none',chartView==='authors'?'none':'arrow']}]},true);
+ emphasis:{focus:'adjacency',label:{show:true}},lineStyle:{color:'source',opacity:.42,curveness:.14},edgeSymbol:['none',chartView==='authors'?'none':'arrow']}]},{replaceMerge:['series','xAxis','yAxis','visualMap','grid']});
  atlasChart.on('click',p=>{if(p.data.work)showWork(workByID.get(p.data.work));else if(p.data.name){$('wq').value=p.data.name;renderW();go('works')}});
 }
 drawGraph();

@@ -1,7 +1,8 @@
 """Bounded follow-up plans. No queries are submitted by this module."""
 from collections import defaultdict
 from library import rank, ranking_query, suggestions
-from common import norm_doi
+from common import aliases, dedup_key, norm_doi
+import re
 
 
 def concept_queries(groups, sources):
@@ -26,7 +27,35 @@ def concept_queries(groups, sources):
                 yield dict(source=src, strategy="kw", query=" ".join(group[i % len(group)] for group in groups))
 
 
-def followup(plan, rows, budget):
+def expansion_candidates(plan, rows, approved=(), excluded=()):
+    """Prioritize reviewed matches. Never expand from partial token overlap alone."""
+    verified = {key for r in [*approved, *plan.get("targets", [])] for key in aliases(r)}
+    verified.update(r["key"] for r in approved if r.get("key"))
+    skipped = {key for r in excluded for key in aliases(r)}
+    skipped.update(r["key"] for r in excluded if r.get("key"))
+    ranked = rank(rows, ranking_query(plan), focus=plan.get("ranking_focus","topic"))
+    high, possible = [], []
+
+    def phrase(s):
+        return " " + " ".join(re.findall(r"\w+", s.casefold().replace("_", " "))) + " "
+
+    topic = phrase(plan["topic"])
+    groups = [[phrase(t) for t in group if t.strip()] for group in plan.get("concepts", [])]
+    for _, row in ranked:
+        keys = aliases(row) | {dedup_key(row)}
+        if keys & skipped:
+            continue
+        if keys & verified:
+            high.append(row)
+            continue
+        title = phrase(row.get("title") or "")
+        if ((topic.strip() and topic in title) or
+                (groups and all(any(t in title for t in group) for group in groups))):
+            possible.append(row)
+    return (high or possible)[:50]
+
+
+def followup(plan, rows, budget, approved=(), excluded=()):
     """Alternate named retrieval, seeded citation links and author/team searches."""
     sources = {q["source"] for q in plan["queries"]}
     if not sources - {"local"}:
@@ -34,8 +63,7 @@ def followup(plan, rows, budget):
     source = next((s for s in ("pubmed", "europepmc", "s2", "openalex", "crossref", "arxiv") if s in sources), None)
     used = {q.get("query") for q in plan["queries"]}
     seeded = {(q["source"], seed) for q in plan["queries"] for seed in q.get("seeds", [])}
-    ranked = rank(rows, ranking_query(plan), focus=plan.get("ranking_focus","topic"))
-    shortlisted = [r for sim,r in ranked[:50] if sim > 0]
+    shortlisted = expansion_candidates(plan, rows, approved, excluded)
     proposals = defaultdict(list)
     if source:
         for q in suggestions(shortlisted, [], limit=12):
@@ -43,7 +71,7 @@ def followup(plan, rows, budget):
                 continue
             if source != "pubmed":
                 name = q["query"].split('"')[1]
-                q["query"] = ('abs:"'+name+'"') if source == "arxiv" else name
+                q["query"] = next(target_queries({"targets": [dict(name=name,source=source)]}))["query"]
             q["source"] = source
             if q["query"] not in used:
                 proposals[q["strategy"]].append(q)
@@ -89,3 +117,55 @@ def link_edges(works, candidates):
             a, b = (j, i) if "snowball:refs" in directions else (i, j)
             edges.add((work_id(works[a]), work_id(works[b])))
     return [dict(citing=a, cited=b) for a,b in sorted(edges)]
+
+
+def validate_boolean(source, term):
+    """Reject ambiguous groups instead of guessing database-specific precedence."""
+    if source not in ("pubmed", "europepmc", "arxiv"):
+        return
+    stack = [set()]
+    for match in re.finditer(r'"(?:\\.|[^"\\])*"|"|\(|\)|\b(?:AND|OR)\b', term):
+        token = match.group()
+        if token == '"':
+            raise ValueError(f"{source}: unmatched quote in {term}")
+        if token == "(":
+            stack.append(set())
+        elif token == ")":
+            if len(stack) == 1:
+                raise ValueError(f"{source}: unmatched ')' in {term}")
+            stack.pop()
+        elif token in ("AND", "OR"):
+            stack[-1].add(token)
+            if len(stack[-1]) > 1:
+                raise ValueError(f"{source}: group AND/OR explicitly with parentheses: {term}")
+    if len(stack) != 1:
+        raise ValueError(f"{source}: missing ')' in {term}")
+
+
+def target_queries(plan):
+    """Search each name independently. Keep these probes separate from held-out tests."""
+    seen = set()
+    for target in plan.get("targets", []):
+        if not isinstance(target, dict):
+            raise ValueError("targets must be objects with name, source and optional aliases")
+        name = target.get("name")
+        if not isinstance(name, str) or not name.strip() or name in seen:
+            raise ValueError(f"missing or duplicate target: {name}")
+        seen.add(name)
+        src = target.get("source")
+        variants = target.get("aliases", [])
+        if not isinstance(variants, list):
+            raise ValueError(f"{name}: aliases must be an array")
+        for term in [name, *variants]:
+            if not isinstance(term, str) or not term.strip() or '"' in term:
+                raise ValueError(f"invalid target term for {name}")
+            if src == "local":
+                continue
+            terms = {"pubmed": f'"{term}"[tiab]', "europepmc": f'TITLE_ABS:"{term}"',
+                     "arxiv": f'(ti:"{term}" OR abs:"{term}")',
+                     "openalex": term, "s2": term, "crossref": term}
+            if src not in terms:
+                raise ValueError(f"{name}: choose a searchable source or local")
+            opts = {k: target[k] for k in ("from", "to", "year", "direction") if target.get(k)}
+            yield dict(source=src, query=terms[src], strategy="name", target=name,
+                       round="named", max=target.get("max", 15), **opts)

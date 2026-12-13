@@ -14,9 +14,15 @@ python survey.py build examples/agent-science-mini --strict --offline --no-map
 
 打开 `examples/agent-science-mini/out/survey.html`。先读加粗判断和图表，点“查看证据”核对原文定位、反证和限制。打印时自动展开。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
 
+## 方向导读和逐篇资源核查
+
+按方向浏览核心结论，点简称回看证据，点题名打开原文。分类树保留全部里程碑，交叉工作单列。单篇无需对比，非论文材料可使用记录年。
+
+在 `plan.json` 用 `targets` 逐名检索并标记别称。用 `review.json` 记录对象去向、每篇论文的资源、声明出处与限制。严格检查会列出未解释的资源链接。可用资源包括代码、数据、材料、协议和档案。详见[覆盖核查与方向导读](references/review.md)。
+
 ## 检索和年份核对
 
-中文主题可补充英文排序词。寻找指定论文时，可追加标题、数字变体和文献类型查询。HTML 的文献表可按首次公开年份或引用年份分别筛选，分析时会列出跨年记录。详见[工作流](references/workflow.md)和[多领域测试方法与结果](benchmarks/README.md)。
+中文主题可补充英文排序词。寻找指定论文时，可追加标题、数字变体和文献类型查询。HTML 的文献表可按首发、期刊卷期和引用年份分别筛选，分析时会列出跨年记录。详见[工作流](references/workflow.md)和[多领域测试方法与结果](benchmarks/README.md)。
 
 ## 让用户补充关键原文
 
@@ -45,7 +51,9 @@ python survey.py draft my-survey
 # 核查草稿的作者、日期、状态和贡献，整理为 works.json
 python survey.py analyze my-survey
 python survey.py audit my-survey
-# 根据原文和审计结果填写 analysis.json 与 narrative/
+# 根据原文和审计结果填写 review.json、方向导读、analysis.json 与 narrative/
+python survey.py audit my-survey --strict
+python survey.py reconcile my-survey --strict
 python survey.py build my-survey --strict
 ```
 
@@ -144,8 +152,8 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 
 | 文件 | 每条记录的关键字段 |
 |---|---|
-| `meta.json` | `title`、`check_date`、`time_range`（可选，仅用户指定时间范围时填写）、`directions[{key,name,en,short,color,summary,challenges, repo_expected, no_repo_reason, resources}]`（湿实验等无代码方向设 `repo_expected: false`）、`phases`、`event_categories`、`map{resolution,merge}`、`extra_refs` |
-| `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（里程碑，在主方向的树枝上必显示）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
+| `meta.json` | `title`、`check_date`、`time_range`（可选，仅用户指定时间范围时填写）、`directions[{key,name,en,short,color,summary,challenges,guide, repo_expected, no_repo_reason, resources}]`（湿实验等无代码方向设 `repo_expected: false`）、`phases`、`event_categories`、`map{resolution,merge}`、`extra_refs` |
+| `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（主方向里程碑）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
 | `analysis.json` | `claims`、`debates`、`gaps` 与对应的证据列表，选填 `flow`，用 [`focus` 和 `chart`](references/data-schema.md#怎样选重点与画图)选出重点并展示可比数据，使用 `works[].id` 引用每篇工作 |
 | `teams.json` | `name`、`country`、`region`、`type`、`dirs[]`、`works`、`progress`(1–4)、`ach` |
 | `timeline.json` | `date`、`phase`、`cat`、`title`、`desc`、`url` |
@@ -202,6 +210,6 @@ python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-scie
 - Offline preview with Python 3.9+ and no dependencies using `python survey.py build examples/agent-science-mini --strict --offline --no-map`. Open `examples/agent-science-mini/out/survey.html`. Evidence links, comparison, local bookmarks, filtered exports, print styles and theme switching work offline.
 - See [workflow](references/workflow.md) for resumable plans, Zotero file import and optional read-only local attachment matching, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.
 - No default time window: a time range is applied to searching/screening (and `meta.time_range`) only when the user explicitly asks for one; otherwise searches run without date filters and the report states that no time restriction was applied.
-- Landmark works (`"featured": true`) are always shown under their primary direction in the taxonomy tree (cross-tagged works only fill free slots, dashed; overflow becomes a clickable "+N" leaf); optional `portals.json` adds a data-portal section with link-liveness status from `check_urls.py`.
+- The reading guide includes every primary landmark. Cross-listed papers and related resources are shown separately. See [review.md](references/review.md) for name probes, resource checks and publication dates.
 - Core search and reporting use Python 3.9+ with the standard library. Screenshots need `playwright`. Optional [PDF follow-up](references/fulltext.md) uses Poppler or `pypdf` to prepare page checks for a separate revision. See [CHANGELOG.md](CHANGELOG.md).
 - License: MIT. Bundles Apache ECharts 5.6.0 (Apache-2.0, NOTICE included). World map: Natural Earth (public domain), downloaded at build time, not committed.

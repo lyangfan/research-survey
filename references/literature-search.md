@@ -73,13 +73,13 @@
 | 手工补充 | 上述都没找到、但经核实确属必收的 | `search_crossref.py doi` 核实 | `manual` |
 
 ### 步骤
-1. **拆方向，列具名实体**：先按 `taxonomy-and-teams.md` 拆出 6–12 个方向，每个方向写 5–20 个**具名**的方法/工具/软件包、数据集/队列、联盟/项目、数据库/门户、关键实验技术。这一步与方向分类同时做，后面会迭代。
-2. **写必收清单（检索之前，独立于检索结果）**：`must_include.tsv`，列 `name / doi / title / dir / note`，每个方向 5–15 篇（奠基方法、里程碑资源、权威综述、最新代表作）。DOI 记不清就只写标题。然后：
+1. **拆方向，列具名实体**：先按 `taxonomy-and-teams.md` 按主题需要划分方向，大型综述每个方向可先写 5–20 个**具名**的方法/工具/软件包、数据集/队列、联盟/项目、数据库/门户、关键实验技术。这一步与方向分类同时做，后面会迭代。
+2. **写必收清单（检索之前，独立于检索结果）**：`must_include.tsv`，列 `name / doi / title / dir / note`，按范围调整，大型综述每个方向可先选 5–15 篇（奠基方法、里程碑资源、权威综述、最新代表作）。DOI 记不清就只写标题。然后：
    ```bash
    python scripts/recall_check.py verify must_include.tsv --out must_verified.tsv --jsonl cand_must.jsonl
    ```
    逐条查 Crossref（404 时查 Europe PMC）：`ok` / `resolved_by_title`（只有标题的解析出 DOI）/ `title_mismatch`（DOI 指向了别的论文）/ `doi_not_found` / `not_found`。后三种必须改正或删除：**记忆中的 DOI 常常是错的**（post-GWAS 的 148 条里有 4 条 DOI 错误），未核实的条目不能进入 works.json。核实通过的记录写进 `cand_must.jsonl`（`found_via: ["must"]`），之后参与合并。
-3. **具名检索**：对第 1 步的每个实体单独检索，例如 `TITLE:"LD score regression"`（Europe PMC）、`SuSiE[tiab] AND fine-mapping[tiab]`（PubMed）、`coloc Bayesian colocalization`（S2/OpenAlex/Crossref 回退）、`"GTEx Consortium"[cn]`。每条用 `--sort "CITED desc"` 或相关性排序取前 20–50 条即可；输出命名 `name_<dir>_<n>.jsonl`。
+3. **具名检索**。按[具名对象和版本核查](review.md)为每个实体及别名分别检索，例如 `TITLE_ABS:"LD score regression"`（Europe PMC）、`SuSiE[tiab] AND fine-mapping[tiab]`（PubMed）、`coloc Bayesian colocalization`（S2/OpenAlex/Crossref 回退）、`"GTEx Consortium"[cn]`。每条用 `--sort "CITED desc"` 或相关性排序取前 20–50 条即可；输出命名 `name_<dir>_<n>.jsonl`。
 4. **关键词检索**：照 §1 和 §2 做，输出 `pm_*.jsonl`、`ep_*.jsonl` 等。
 5. **滚雪球**（§3）：后向以 3–10 篇权威综述 + 各方向里程碑为种子；前向以各方向的奠基方法为种子（`--min-seeds 2` 降噪）。
 6. **门户/文档/仓库挖掘**：

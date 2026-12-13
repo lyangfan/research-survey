@@ -4,6 +4,7 @@
 
 ```
 <data_dir>/
+  review.json        具名对象、逐篇资源及缺口，见 review.md
   meta.json          标题、时间范围（仅用户指定时）、方向（taxonomy）、阶段、颜色、地图设置……
   analysis.json      发现、争议、研究空白和证据来源
   works.json         代表性工作（论文/预印本/博客/产品）
@@ -31,17 +32,14 @@
 | `check_date` | ✔ | 资料核查日期，也是仓库活跃度的基准日 |
 | `time_range` | | **仅当用户明确指定了时间范围时填写**，如 `{"start":"2024-01","end":"2026-10"}`（可只写 `start` 或 `end`）；决定柱状图横轴，`--check` 会提示落在范围外的条目。**没有默认值**：用户没指定就整个省略，表示未设时间限制，此时柱状图横轴按数据中最早到最晚年份自动确定，页面不显示时间段 |
 | `period` | | `half` / `year` / `quarter`。省略时按数据跨度自动选：>6 年用 `year`，只有 1 年用 `quarter`，否则 `half` |
-| `taxonomy_root` | | 树图根节点文字（可含 `\n`）|
-| `directions` | ✔ | `[{key,name,en,short,color,summary,challenges}]`；`key` 用短英文大写（`LIT`），`summary/challenges` 可含 HTML。可选：`repo_expected`、`no_repo_reason`、`resources`（见下）|
+| `start_direction` | | 默认打开的方向键。各方向可设置 [guide](review.md) |
+| `directions` | ✔ | `[{key,name,en,short,color,summary,challenges}]`；`key` 用短英文大写（`LIT`），`summary/challenges` 用纯文本。可选：`repo_expected`、`no_repo_reason`、`resources`（见下）|
 | `phases` | | `[{key:"P1",title,desc}]` 时间轴阶段卡片 |
 | `event_categories` | | `{类别名: 颜色}`；未列出的类别自动配色 |
 | `progress_levels` | | 4 个进展等级文案（团队卡片）|
 | `activity_thresholds` | | 默认 `[30,90,365]` 天 |
 | `radar_countries` | | 雷达图对比的国家，默认团队数前三 |
-| `repo_top_n` / `tree_leaves` | | Stars 图条数（默认 30）/ 树图每个方向的叶子数（默认 4）|
-| `tree_sort` | | 树图里补位的普通叶子怎么选（主方向的 `featured: true` 作品**总是先放**）：`auto`（默认：works 有 `citations` 就按被引数；否则未设时间范围时用 `spread`，设了时间范围用 `recent`）/ `citations` / `spread`（同行评审作品按时间均匀取样，早期里程碑与近期工作都在）/ `recent`（同行评审优先、最新优先）|
-| `tree_cross` | | `fill`（默认）= 本方向主方向作品不够 `tree_leaves` 时，用交叉标注（`dirs` 里有该方向但不是第一个）的作品补空位，显示为虚线灰色叶子；`none` = 不补 |
-| `tree_featured_overflow` | | `show`（默认）= 主方向里程碑超过 `tree_leaves` 也全部画出；`cap` = 最多画 `tree_leaves` 个（按日期），其余计入“+N 篇”叶子 |
+| `repo_top_n` | | Stars 图条数，默认 30。旧版 tree_* 配置忽略 |
 | `map` | | `{"resolution":"110m"|"50m","merge":{"TW":"CN"},"drop":["AQ"],"zoom":1.2,"center":[lon,lat],"geojson":"path"}` |
 | `country_names` | | 覆盖国家显示名 `{ "HK": "中国香港" }` |
 | `extra_refs` | | `[{title,url,note}]` 额外参考资料（博客、新闻）|
@@ -70,7 +68,7 @@
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `name` | ✔ | 必填。给人看的简称，例如 `Virtual Lab`、`SciMON`。缺 `name` 时 `build.py` 报 error。树图叶子画的是 `workLabel`（非空 `title`，否则 `name`）。过宽时 `short()` 在词边界加上 `…`，悬停全文同样是 `workLabel`。不要把 `title` 按字符切开填进来。禁止 `title[:60]` 这种词中间切断，也禁止停在连字符中间（`Toward self`、`The AI co`、`Self`）。若必须缩短一整句标题，在词边界截断并加上 `…`。冒号前的方法名（`SciMON: …` 里的 `SciMON`）是合格简称 |
+| `name` | ✔ | 工作简称。别称、参与单位分别用 `aliases`、`affiliations` 字符串数组 |
 | `title` | | 原文完整标题。代表作表「工作」列、国家面板里的工作列表、BibTeX 都显示它。非空时页面不显示 `name`。悬停在完整标题上时，若 `name` 与 `title` 不同，提示里带简称。`title` 为空才显示 `name` |
 | `dirs` | ✔ | 方向键列表 `["IDEA","LIT"]`，**第一个为主方向**（柱状图、树图里程碑按主方向计）|
 | `primary_dir` | | 可选，显式指定主方向（覆盖 `dirs` 第一个；不在 `dirs` 里时自动加入并提示）|
@@ -83,11 +81,11 @@
 | `venue` | | 规范 venue 名 |
 | `authors` | | **全部**作者（导出用），不要截断成 “et al.”。“Smith AB”（PubMed）、“Smith, Anna B.”、“Anna B. Smith” 均可；联盟作者写原名（如 `GTEx Consortium`），导出为单个机构作者 |
 | `corporate_author` | | 字符串或列表：作为机构作者放在作者列表最前（如 `"FarmGTEx Consortium"`），已在 `authors` 中的不重复 |
-| `featured` | | `true` = 里程碑/旗舰工作：在**主方向**的树枝上一定显示（见 `tree_featured_overflow`）、名称前加 ★、可用“★ 仅里程碑”筛选 |
+| `featured` | | 主方向里程碑，导读与分类树完整保留，可单独筛选 |
 | `doi` / `arxiv` | | 标识符（去重、导出、Zotero 魔棒）；已发表的工作写**正式版** DOI |
 | `preprint_doi` / `preprint_url` / `preprint_date` | | 已发表工作对应的预印本（bioRxiv `10.1101/…` / `10.64898/…`、Research Square 等）及其 v1 日期；表格显示“[预印本]”链接，导出写进 note。`merge_dedup.py` 会自动填（另有 `preprint_server`、`preprint_dois`、`link_method`，可保留也可删）|
 | `found_via` | 建议 | 这条工作是哪些检索策略找到的，列表：`kw:<source>`（关键词检索）、`name`（具名检索）、`snowball:refs` / `snowball:cites`、`repo-cite:<owner/repo>`、`page:<host>`、`must`（必收清单）、`manual`（手工补充）。`merge_dedup.py --works-draft` 自动带出；`build.py` 打印汇总，`recall_check.py coverage` 据此出各方向来源构成表 |
-| `pmid` / `citations` | | PubMed ID / 被引数（带抓取日期写进 note；`tree_sort: citations` 用）|
+| `pmid` / `citations` | | PubMed ID / 被引数（带抓取日期写进 note）|
 | `url` | ✔ | 可点击链接 |
 | `contrib` | | 一句话核心贡献（中文）|
 | `checked` | 建议 | 核查日期 |

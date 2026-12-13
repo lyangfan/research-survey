@@ -17,7 +17,7 @@ from common import DOI_RE, norm_arxiv, norm_doi, norm_title
 from publications import work_id, web_url
 
 GROUPS = ("claims", "debates", "gaps")
-DOCUMENTS = ("meta.json", "teams.json", "timeline.json", "repos.json", "portals.json", "works.json")
+DOCUMENTS = ("meta.json", "teams.json", "timeline.json", "repos.json", "portals.json", "works.json", "review.json", "plan.json")
 
 
 def load(path, default):

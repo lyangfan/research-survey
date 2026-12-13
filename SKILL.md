@@ -5,7 +5,7 @@ description: Use for an evidence-linked literature or field survey (调研、综
 
 # 从研究问题到可查证的交互综述
 
-在此文件所在目录运行命令。将 `DATA` 替换为独立的项目目录。Python 3.9+ 标准库可完成检索、处理和构建，截图需要 Playwright。先读[流程和参数](references/workflow.md)，再按步骤查阅对应手册。示例见 [agent-science-mini](examples/agent-science-mini/)。
+在此文件所在目录运行命令。将 `DATA` 替换为独立的项目目录。Python 3.9+ 标准库可完成检索、处理和构建，截图需要 Playwright。先读[流程和参数](references/workflow.md)，再按步骤查阅对应手册。
 
 ## 1. 确定边界与交付物
 
@@ -16,14 +16,14 @@ description: Use for an evidence-linked literature or field survey (调研、综
 
 ## 2. 检索与审计
 
-详细语法、数据源限制与独立脚本见[检索手册](references/literature-search.md)。
+先读[覆盖核查与方向导读](references/review.md)。详细语法、数据源限制与独立脚本见[检索手册](references/literature-search.md)。
 
 1. 先拆初步方向，列出具名方法、工具、数据集、联盟和里程碑。在正式检索前写 `must_include.tsv`，用 `python survey.py verify DATA` 核对。不确定的 DOI 留空，先用题名解析。保留核验失败记录，纠正后再用。独立留出集不得用于查询设计、种子选择或补录。
-2. 编辑 `plan.json`。把主题拆成概念块，加入同义词、缩写、上下位词和相关语言术语。生命科学优先 PubMed、Europe PMC、预印本服务器与联盟门户，计算机方向结合 arXiv、Semantic Scholar、DBLP 和 OpenReview，其他方向结合 OpenAlex、Crossref 与学科库。需要人工检索的库用合规方式，Zotero 等可导入 CSL JSON 或 RIS。遵守限速，禁止绕过访问控制。
-3. 各方向分别做关键词、名称检索。中文选题配英文 `ranking_terms`，已知论文漏检时补做标题和数字变体检索。参见[检索与排序选项](references/workflow.md)。选综述和代表作为种子双向追踪引文，核对门户 Publications、工具文档引用页、仓库 CITATION 和 README。补查关键作者与团队。标明策略、轮次和目标方向，区分检索命中、必收清单和人工补充。无适用来源时说明原因。使用底层脚本时先设 `SURVEY_QUERY_LOG`，单条核验记入 `SURVEY_LOOKUP_LOG`。
+2. 编辑 `plan.json`。为每个方向添加 `targets` 具名对象及别称，各自独立查题名和摘要。不同 AND、OR 组合显式加括号。把主题拆成概念块，加入同义词、缩写、上下位词和相关语言术语。生命科学优先 PubMed、Europe PMC、预印本服务器与联盟门户，计算机方向结合 arXiv、Semantic Scholar、DBLP 和 OpenReview，其他方向结合 OpenAlex、Crossref 与学科库。需要人工检索的库用合规方式，Zotero 等可导入 CSL JSON 或 RIS。遵守限速，禁止绕过访问控制。
+3. 各方向分别做关键词、名称检索。中文选题配英文 `ranking_terms`，已知论文漏检时补做标题和数字变体检索。参见[检索与排序选项](references/workflow.md)。从最新综述、评论、门户补找可能改题的正式版、其他语言名称和独立验证，再以综述和代表作为种子双向追踪引文，核对门户 Publications、工具文档引用页、仓库 CITATION 和 README。补查关键作者与团队。标明策略、轮次和目标方向，区分检索命中、必收清单和人工补充。无适用来源时说明原因。使用底层脚本时先设 `SURVEY_QUERY_LOG`，单条核验记入 `SURVEY_LOOKUP_LOG`。
 4. `python survey.py run DATA --rounds 1` 执行检索、合并和初步分析。额外扩展轮次 0–3，查阅 `out/suggestions.json`，按薄弱方向继续补检。失败或不完整先重试并检查状态，无法完成则披露。只有本地输入时可 `--offline`。缓存命中、零新增和检索饱和分别记录。
 5. 在 `screening.csv` 逐条记录 `include`、排除理由 `reason`、方向 `dirs`（分号分隔，主方向在前）、里程碑 `featured` 和备注。复跑后核对 `screening.next.csv` 继承的决定再使用新表。审阅相同标识符、版本链接、题名近似、作者与冲突，核实同名基因的物种、组织和版本，检查 `out/year-review.json` 的跨年记录。`python survey.py draft DATA` 生成待核查草稿。
-6. 筛选后和定稿后运行 `python survey.py audit DATA`。报告各策略及累计对事先核实清单的召回、遗漏、分方向来源与饱和度。至少 5 篇相关工作且最近连续两轮有效检索的新增占比均低于 5% 才标记饱和。失败、缺失、重复和待筛选记录不能用来证明饱和。缺少清单或日志时直说无法估计。独立评测使用 `benchmark --gold`，明确分母和样本来源。
+6. 筛选后和定稿后运行 `python survey.py audit DATA`。报告各策略及累计对事先核实清单的召回、遗漏、分方向来源与饱和度。至少 5 篇相关工作且最近连续两轮有效检索的新增占比均低于 5% 才标记饱和。失败、缺失、重复和待筛选记录不能用来证明饱和。缺少清单或日志时直说无法估计。未饱和方向换来源或线索再补一轮，仍有缺口写入 `review.json` 的 `followup`。独立评测使用 `benchmark --gold`，明确分母和样本来源。
 
 ## 3. 从原文建立证据
 
@@ -34,7 +34,8 @@ description: Use for an evidence-linked literature or field survey (调研、综
 - `python survey.py analyze DATA` 生成阅读清单、候选段落和引文关系建议。可用 `fulltext.json` 指定获授权的本地文本，`--vectors` 提供自备向量。至少阅读所有入选摘要，里程碑与核心结论查阅可获得的全文，深度模式逐篇尝试全文。记录版本、章节、图表、条件和阅读层级。全文不可得时降低断言强度。不得把摘要外推成方法细节。
 - 编写 `analysis.json`。每条发现给出判断、依据与适用范围，关联论文、定位和原文发现。保留反证与例外。争议给出双方最强证据并核对数据、指标和设置能否直接比较。研究空白写最近工作、剩余问题、风险和可检验的下一步。证据不足时保留未知，不虚构争议或创新性。方法模式补充输入、数据集、资源、优劣与适用条件。逐边核实 `cites`、`builds_on` 和共享数据集，主题相似不能代替引用。
 - 写“研究发现与证据”时，围绕读者要做的判断，从发现、争议和空白中选 1–3 条最重要的内容，按[重点和图表格式](references/data-schema.md#怎样选重点与画图)写入 `focus`。每条用短标题给出判断，一两句点出依据和关键限制，加粗最有信息量的原文片段。仅在同一来源内有可比数据时给对应证据添加 `chart`。定性或不可比的结果并列情境与局限，避免强行量化。其余条目用一句可独立理解的标题，保留展开所需的证据与反例。
-- 依照[分类和团队口径](references/taxonomy-and-teams.md)从文献归纳方向，参考综述校准名称。标记主方向与里程碑，时间轴按阶段组织。团队细化至课题组或研究部门，写明地区口径。地图与排名只代表样本。
+- 依照[分类和团队口径](references/taxonomy-and-teams.md)从文献归纳方向，参考综述校准名称。标记主方向与里程碑，时间轴按阶段组织。按[方向导读](references/review.md#以研究问题组织阅读)填写每个方向的 `guide`，用问题、1–3 条关键判断和限制带读者进入原文。记录别称与参与机构，分别核对首发年和期刊年。团队细化至课题组或研究部门，写明地区口径。地图与排名只代表样本。
+- 按[逐篇核查](references/review.md#每篇论文交代可用资源)填写 `review.json`。登记每个检索对象的去向，逐篇查看可用性声明与补充信息。把本地可读原文登记到 `source_files.json`，执行 `python survey.py reconcile DATA`，逐条核对链接、追查相关 DOI。区分核心实现、部分脚本、数据、协议、档案、受限、明确未公开和待核实。
 - 参照[仓库核查](references/repo-inspection.md)维护仓库、版本、依赖、许可证与最近活动，成熟低频工具标 `stable`。数据门户单列 `portals.json`，检查链接。无代码方向使用 `repo_expected: false`、`no_repo_reason` 和 `resources`，可列协议、数据集和样本库，无需凑仓库。
 - 填写 `narrative/` 的摘要、范围与方法、挑战与趋势、局限。范围写明实际查询与命中、筛选流程、时间、核查时区、合并口径、来源偏差和手工补录。核对 `out/flow.json` 后才可展示。已有结构化发现时可省略重复摘要。只嵌入自己审阅过的 HTML，避免复制外部脚本或私密内容。
 
@@ -48,6 +49,8 @@ description: Use for an evidence-linked literature or field survey (调研、综
 ## 5. 构建、验证与交付
 
 ```bash
+python survey.py audit DATA --strict
+python survey.py reconcile DATA --strict
 python survey.py check DATA --strict
 python survey.py build DATA --strict
 python scripts/screenshot.py DATA/out/survey.html --outdir DATA/out/desktop
@@ -56,4 +59,4 @@ python scripts/screenshot.py DATA/out/survey.html --width 390 --height 844 --out
 
 - [构建与截图](references/html-build-and-verify.md)说明地图缓存、本地 `--world` 和 `--offline --no-map`。按发布场景选择合规地图，保留 ECharts 声明。旧数据可先普通构建，未核查的草稿必须标明缺口。
 - 按[质量清单](references/quality-checklist.md)逐节查看桌面与窄屏截图，检查标题、标签、图表、空状态、证据跳转、比较、筛选导出和打印。重新打开至少 10% 的来源抽检，核心结论全部回查。错误修复后重建。无法验证的部分明确说明。
-- 交付离线单文件 HTML、截图、BibTeX/RIS、标识符和可更新数据，附检索与核验日志、清单和审计表。说明核查日期、规模、主要结论、局限和未核实项。排除令牌、缓存、未经授权的全文和私人资料。
+- 交付离线单文件 HTML、截图、BibTeX/RIS、标识符和可更新数据，附检索与核验日志、清单、逐篇资源表和审计表。说明核查日期、规模、主要结论、局限和未核实项。排除令牌、缓存、未经授权的全文和私人资料。
