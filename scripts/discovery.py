@@ -73,15 +73,19 @@ def link_edges(works, candidates):
     index = Index(works)
     edges = set()
     for r in candidates:
-        i, method = index.find(r, 1)
+        labels = r.get("found_via") or []
+        if isinstance(labels, str):
+            labels = [labels]
+        directions = set(labels) & {"snowball:refs", "snowball:cites"}
+        if len(directions) != 1 or not r.get("seeds"):
+            continue
+        i, method = index.find({**r, "title": ""}, 1)
         if method != "id":
             continue
         for s in r.get("seeds") or []:
             j, matched = index.find({"doi":norm_doi(s), "pmid":s, "arxiv":s}, 1)
             if matched != "id" or i == j:
                 continue
-            for label in r.get("found_via", []):
-                if label in ("snowball:refs", "snowball:cites"):
-                    a,b = (j,i) if label.endswith("refs") else (i,j)
-                    edges.add((work_id(works[a]),work_id(works[b])))
+            a, b = (j, i) if "snowball:refs" in directions else (i, j)
+            edges.add((work_id(works[a]), work_id(works[b])))
     return [dict(citing=a, cited=b) for a,b in sorted(edges)]

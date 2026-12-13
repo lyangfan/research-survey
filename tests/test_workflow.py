@@ -135,6 +135,28 @@ class Workflow(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", ROOT/"survey.py", action, self.p, *args],
                               capture_output=True, text=True, check=True)
 
+    def test_analyze_legacy_project(self):
+        survey.save(self.p/"meta.json", dict(title="research"))
+        survey.save(self.p/"works.json", WORKS[:2])
+        self.run_cli("analyze", "--offline")
+        self.assertEqual(len(survey.read(self.p/"out"/"reading-list.json")), 2)
+
+    def test_citation_proposals_keep_direction_per_seed(self):
+        p = self.p
+        self.run_cli("init", "--topic", "example")
+        works = [dict(id=k, doi="10.8888/"+k, title="Article "+k) for k in "abc"]
+        survey.save(p/"works.json", works)
+        plan = survey.read(p/"plan.json")
+        plan["queries"] = []
+        for kind, seed in (("refs", "a"), ("cites", "c")):
+            row = dict(works[1], found_via=["snowball:"+kind], seeds=["10.8888/"+seed])
+            common.write_jsonl(p/(kind+".jsonl"), [row])
+            plan["queries"].append(dict(source="local", file=kind+".jsonl"))
+        survey.save(p/"plan.json", plan)
+        self.run_cli("run", "--offline")
+        self.assertEqual(survey.read(p/"out"/"citation-proposals.json"),
+                         [dict(citing="a", cited="b"), dict(citing="b", cited="c")])
+
     def test_local_pipeline(self):
         p = self.p
         self.run_cli("init","--topic","示例")

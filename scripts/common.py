@@ -325,7 +325,7 @@ def conflicting_ids(a, b):
 
 
 def dedup_key(rec):
-    """Priority: DOI (non-arXiv) > arXiv ID > normalised title."""
+    """Priority: DOI (non-arXiv) > arXiv ID > PMID > normalised title + first surname."""
     doi = norm_doi(rec.get("doi"))
     ax = norm_arxiv(rec.get("arxiv") or rec.get("url") or "")
     if doi and not doi.startswith("10.48550/arxiv."):

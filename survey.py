@@ -245,8 +245,11 @@ def analyze(p, plan, args):
                                       model="embedding" if vectors else "tfidf") for score, r in ranked])
     suggestions_list = suggestions(candidates, plan["queries"])
     save(p/"out"/"suggestions.json", suggestions_list)
-    save(p/"out"/"citation-proposals.json", link_edges(works, candidates))
-    files = pools(p, plan, partial=True) if (p/".survey"/"queries").exists() else []
+    files = pools(p, plan, partial=True) if plan["queries"] and (p/".survey"/"queries").exists() else []
+    # Keep seed and direction paired. A merged work can occur in both forward
+    # and backward snowballs with a different seed for each.
+    observations = (row for path in files for row in read_records(path))
+    save(p/"out"/"citation-proposals.json", link_edges(works, observations) if works else [])
     if (p/"cand_must.jsonl").is_file():
         files.append(p/"cand_must.jsonl")
     flow = screening_flow(p, args.screened, files)
@@ -254,6 +257,8 @@ def analyze(p, plan, args):
         states = [read(paths(p, q, plan["mode"])[1], {}) for q in plan["queries"]]
         flow["incomplete"] = any(s.get("status") not in ("success", "empty") for s in states)
         save(p/"out"/"flow.json", flow)
+    elif (p/"out"/"flow.json").is_file():
+        (p/"out"/"flow.json").unlink()
     review = []
     for w in works:
         j, how = idx.find(w)
@@ -381,7 +386,7 @@ def main():
             raise ValueError("fill must_include.tsv first")
         return invoke(p, "recall_check", "verify", "must_include.tsv", "--jsonl", "cand_must.jsonl",
                       "--lookup-log", "verify_lookups.tsv")
-    plan = read(p/"plan.json")
+    plan = read(p/"plan.json", {} if cmd == "analyze" else None)
     plan.setdefault("topic", read(p/"meta.json").get("title") or p.name)
     plan.setdefault("mode", "standard")
     plan.setdefault("queries", [])
