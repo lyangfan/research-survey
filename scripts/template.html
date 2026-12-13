@@ -69,7 +69,7 @@ main h2 .no{display:inline-grid;place-items:center;width:32px;height:32px;border
 .toolbar input{min-width:min(260px,100%)}
 .count{color:var(--muted);font-size:13px}
 .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;max-height:680px}
-table{border-collapse:collapse;width:100%;font-size:13.5px}#rt{min-width:1100px}#wt{table-layout:fixed;min-width:640px}#wt td{overflow:visible;overflow-wrap:anywhere}#wt td.wn,#wt td.wn .nm{white-space:normal;overflow-wrap:anywhere}#wt .tag{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;display:inline-block;border-radius:7px;line-height:1.45;padding:2px 7px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:13.5px}#wt{table-layout:fixed;min-width:640px}#wt td{overflow:visible;overflow-wrap:anywhere}#wt td.wn,#wt td.wn .nm{white-space:normal;overflow-wrap:anywhere}#wt .tag{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;display:inline-block;border-radius:7px;line-height:1.45;padding:2px 7px;overflow-wrap:anywhere}
 /* works table: the date column is sized from the font's own digit width (ch), never fixed px, so a wider
    font (PingFang/YaHei/Segoe, user font settings) cannot push the date into the title; if it is still too
    narrow the date wraps at the hyphen instead of overflowing. Other columns are proportional. */
@@ -86,7 +86,7 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}#rt{min-width:1100px}
  #wt td.wn,#wt td.wdirs,#wt td.wi,#wt td.wc{grid-column:1/-1}
  #wt td.wi{font-size:12.5px;color:var(--muted)}#wt td.wi:empty,#wt td.wc:empty,#wt td.wdirs:empty{display:none}
 }
-#rt td:nth-child(2){white-space:nowrap}#rt td:last-child{min-width:260px}
+
 th{position:sticky;top:0;background:#f1f5f9;text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;z-index:1}
 th:hover{background:#e2e8f0}
 td{padding:8px 10px;border-bottom:1px solid #f0f2f7;vertical-align:top}
@@ -216,12 +216,21 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 0 40px
 <section id="oss" data-req="oss"><h2>{{L_sec_oss}}</h2>
 <p class="sdesc">{{DESC_OSS}}</p>
 <div id="all-repositories"></div>
+<div data-req="repos">
+<h3 id="repo-overview"></h3>
+<div class="grid2"><div id="c-stars"></div><div><div id="c-act" style="height:380px"></div><div id="c-actpie" style="height:240px"></div></div></div>
+</div>
 <h3 id="oss-dirs-h" class="hidden" style="margin:6px 0 8px;font-size:16px"></h3>
 <div class="odgrid hidden" id="oss-dirs"></div>
 <div id="oss-repos" data-req="repos">
-<div class="grid2"><div id="c-stars"></div><div><div id="c-act" style="height:380px"></div><div id="c-actpie" style="height:240px"></div></div></div>
+<div class="repo-controls">
+ <input type="search" id="repo-query">
+ <button type="button" id="repo-reset"></button>
+</div>
 <div class="chips" id="rcats"></div>
-<div class="tbl-wrap"><table id="rt"><thead><tr><th data-k="repo">{{L_th_repo}}</th><th>{{L_th_cat}}</th><th data-k="stars">{{L_th_stars}} ▾</th><th data-k="forks">{{L_th_forks}}</th><th data-k="last">{{L_th_last}}</th><th>{{L_th_rel}}</th><th data-k="days">{{L_th_act}}</th><th>{{L_th_lic}}</th><th>{{L_th_desc}}</th></tr></thead><tbody></tbody></table></div>
+<div class="repo-info"><output id="repo-result" aria-live="polite"></output><select id="repo-order"></select></div>
+<p id="repo-empty" hidden></p>
+<div class="tbl-wrap rt-wrap"><table id="rt"><thead><tr><th data-k="repo">{{L_th_repo}}</th><th>{{L_th_cat}}</th><th data-k="stars">{{L_th_stars}}</th><th data-k="forks">{{L_th_forks}}</th><th data-k="last">{{L_th_last}}</th><th data-k="days">{{L_th_act}}</th><th>{{L_th_lic}}</th></tr></thead><tbody></tbody></table></div>
 </div>
 </section>
 
@@ -409,10 +418,16 @@ let rDir=null,renderR=()=>{};
   const n=R.filter(r=>dl(r.dirs).includes(k)).length;
   return n?`<div class="odc clk" data-k="${esc(k)}" style="--c:${DC[k]}"><b>${esc(d.short)}</b><span class="n">${esc(L.repos_n.replace('{n}',n))}</span></div>`:`<div class="odc" style="--c:${DC[k]}"><b>${esc(d.short)}</b><span class="n">${esc(L.repos_none)}</span></div>`};
  const h=document.getElementById('oss-dirs-h');h.textContent=RDIRS?L.oss_by_dir:L.oss_norepo_dirs;h.classList.remove('hidden');
- const g=document.getElementById('oss-dirs');g.innerHTML=ks.map(card).join('');g.classList.remove('hidden');
- g.querySelectorAll('.odc.clk').forEach(el=>el.onclick=()=>{rDir=rDir===el.dataset.k?null:el.dataset.k;g.querySelectorAll('.odc.clk').forEach(x=>x.classList.toggle('on',x.dataset.k===rDir));renderR()});
+ const g=$('oss-dirs');
+ const all=RDIRS?`<div class="odc clk" data-k="" style="--c:var(--brand)"><b>${esc(L.all_dirs)}</b><span class="n">${esc(L.repos_n.replace('{n}',R.length))}</span></div>`:'';
+ g.innerHTML=all+ks.map(card).join('');g.classList.remove('hidden');
+ g.querySelectorAll('.odc.clk').forEach(el=>el.onclick=()=>{
+  rDir=el.dataset.k===rDir?null:el.dataset.k||null;
+  renderR(true);
+ });
 })();
 if(has.repos){
+ $('repo-overview').textContent=tr('全部仓库概览','Repository overview')+' · '+R.length;
  const N=Math.min(DATA.topN,R.length),top=R.slice(0,N).reverse();
  const lmin=Math.pow(10,Math.floor(Math.log10(Math.max(1,Math.min(...R.map(r=>r.stars||1))))));
  const el=document.getElementById('c-stars');el.style.height=Math.max(300,N*20+70)+'px';
@@ -422,18 +437,7 @@ if(has.repos){
   series:[{type:'scatter',data:R.map(r=>[r.days,Math.max(1,r.stars),r.forks,r.repo,r.actIdx]),symbolSize:d=>Math.max(7,Math.min(40,Math.sqrt(d[2])/2.2)),itemStyle:{opacity:.75,color:p=>ACTC[p.data[4]]}}]});
  const ac=[0,0,0,0];R.forEach(r=>ac[r.actIdx]++);
  mk('c-actpie').setOption({textStyle,tooltip:{},legend:{right:0,orient:'vertical',top:'middle'},series:[{type:'pie',radius:['45%','75%'],center:['38%','50%'],data:L.act.map((k,i)=>({name:k,value:ac[i],itemStyle:{color:ACTC[i]}})),label:{formatter:'{b}\n{c}'}}]});
- let rCat=null,rSort={k:'stars',d:-1};
- const rcats=[...new Set(R.map(r=>r.cat))];
- document.getElementById('rcats').innerHTML=`<span class="chip on" data-c="">${L.all_cats}</span>`+rcats.map(c=>`<span class="chip" data-c="${esc(c)}">${esc(c)} (${R.filter(r=>r.cat===c).length})</span>`).join('');
- document.querySelectorAll('#rcats .chip').forEach(ch=>ch.onclick=()=>{rCat=ch.dataset.c||null;document.querySelectorAll('#rcats .chip').forEach(x=>x.classList.toggle('on',x===ch));renderR()});
- document.querySelectorAll('#rt th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;rSort={k,d:rSort.k===k?-rSort.d:((k==='stars'||k==='forks'||k==='last')?-1:1)};renderR()});
- renderR=function(){
-  let rs=R.filter(r=>(!RDIRS||inDir(r))&&(!rCat||r.cat===rCat)&&(!rDir||dl(r.dirs).includes(rDir)));
-  rs.sort((a,b)=>{const x=a[rSort.k],y=b[rSort.k];return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*rSort.d});
-  document.querySelector('#rt tbody').innerHTML=rs.map((r,i)=>`<tr style="cursor:pointer" onclick="document.getElementById('rd${i}').classList.toggle('open')"><td><a class="nm" href="https://github.com/${esc(r.repo)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.repo)}</a>${r.fetch_status?`<span class="tag pre">${tr('旧快照','Stale')} ${esc(r.fetched_at)}</span>`:''}${r.archived?' <span class="tag">archived</span>':''}${r.dirs?`<div>${dtags(r.dirs)}</div>`:''}</td><td>${esc(r.cat)}</td><td>${r.stars.toLocaleString()}</td><td>${r.forks.toLocaleString()}</td><td style="white-space:nowrap">${esc(r.last)}</td><td style="font-size:12px">${esc(r.rel)}</td><td><span class="act a${r.stable?5:r.actIdx+1}" title="${esc(r.act)}">${esc(r.actLabel||r.act)}</span></td><td style="font-size:12px" title="${esc(r.license)}">${esc(r.license.length>28?r.license.slice(0,28)+'…':r.license)}</td><td>${esc(r.what)}</td></tr>
-  <tr class="det" id="rd${i}"><td colspan="9"><dl><dt>${L.det_arch}</dt><dd>${esc(r.arch)||'—'}</dd><dt>${L.det_run}</dt><dd>${esc(r.run)||'—'}</dd><dt>${L.det_deps}</dt><dd>${esc(r.deps)||'—'}</dd><dt>${L.det_lim}</dt><dd>${esc(r.lim)||'—'}</dd></dl></td></tr>`).join('');
- };
- renderR();
+ {{REPOSITORIES_JS}}
 }
 
 // ---------- portals ----------

@@ -160,7 +160,7 @@ def absorb(j, p, how):
     if first["server"]:
         j["preprint_server"] = first["server"]
     if len(lst) > 1:
-        j["preprint_dois"] = [x["doi"] for x in lst if x["doi"]]
+        j["preprint_dois"] = list(dict.fromkeys(x["doi"] for x in lst if x["doi"]))
     for k, v in p.items():  # fill gaps (authors, abstract, affiliations, arXiv ID …), never the identity fields
         if k not in PREPRINT_ONLY and not k.startswith("_") and v and not j.get(k):
             j[k] = v
@@ -293,11 +293,16 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
     idx_doi = {r["doi"]: r for r in jour if r.get("doi")}
     idx_pmid = {str(r["pmid"]): r for r in jour if r.get("pmid")}
     has_pre = {}
+    # A curated journal record can already name its preprint under a different title.
+    # Do not settle conflicting reverse links by input order.
+    def remember(key, row):
+        if key and has_pre.setdefault(key, row) is not row:
+            has_pre[key] = None
     for j in jour:
-        for d in j.get("has_preprint") or []:
-            has_pre.setdefault(norm_doi(d), j)
+        for d in [j.get("preprint_doi"), *(j.get("preprint_dois") or []), *(j.get("has_preprint") or [])]:
+            remember(norm_doi(d), j)
         for e in j.get("preprint_epmc_ids") or []:
-            has_pre.setdefault("epmc:" + str(e), j)
+            remember("epmc:" + str(e), j)
     by_author, by_title = {}, {}
     for j in jour:
         by_author.setdefault(first_surname(j), []).append(j)
@@ -321,7 +326,11 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
         if pubs:
             stubs.append((p, pubs[0], "published-doi"))
             continue
-        tgt = has_pre.get(p.get("doi") or "-") or has_pre.get("epmc:" + str(p.get("epmc_id") or "-"))
+        matches = [has_pre[k] for k in (p.get("doi"), "epmc:" + str(p.get("epmc_id") or "-")) if k in has_pre]
+        if matches and (not matches[0] or any(j is not matches[0] for j in matches)):
+            p.setdefault("review_alerts", []).append(dict(type="Conflicting preprint links"))
+            continue
+        tgt = matches[0] if matches else None
         if tgt:
             link(p, tgt, "has-preprint" if p.get("doi") in has_pre else "europepmc")
             continue

@@ -132,6 +132,18 @@ class Metadata(unittest.TestCase):
         self.assertEqual(result[0]["query_ids"], ["1", "2"])
         self.assertEqual(result[0]["found_via"], ["kw","name"])
 
+    def test_reverse_link_after_title_change(self):
+        pre = dict(doi="10.1101/123456", pmid="321", title="Working paper", date="2020-03-02")
+        article = dict(doi="10.8888/final", preprint_doi=pre["doi"], date="2021-01-02",
+                       title="Final publication", venue="Journal")
+        with patch("merge_dedup.read_records",return_value=[dict(pre),dict(article)]):
+            merged = merge_dedup.merge(["x"])
+        self.assertEqual(len(merged),1)
+        self.assertEqual(merged[0]["preprint_pmid"],"321")
+        with patch("merge_dedup.read_records",return_value=[dict(pre),dict(article),dict(article,doi="10.8888/other")]):
+            separate = merge_dedup.merge(["x"])
+        self.assertEqual(len(separate),3)
+
     def test_duplicate_titles(self):
         title = "Identical long title and identical surname"
         recs = [dict(title=title, doi=f"10.9876/{i}", authors=["J Smith"]) for i in range(2)]
@@ -295,6 +307,11 @@ class Workflow(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as log:
                 recall_check.cmd_saturation(args)
             self.assertIn("NOT saturated",log.getvalue())
+        # Fetching titles for an existing ID list cannot be a new low-yield round.
+        args.round=rounds[:2]+[rounds[2].replace("r2=","citation-recovery=")]
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            recall_check.cmd_saturation(args)
+        self.assertIn("NOT saturated",log.getvalue())
 
     def test_no_code_report_keeps_record_dates_and_neutral_labels(self):
         meta = survey.read(SAMPLE/"meta.json")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Derive repository counts and rows from one filter, with search, reset and compact mobile views.
+- Flag missing multi-seed citation titles, propose exact PubMed batches and merge explicit reverse preprint links.
+
 - Collapse scope and methods by default. Keep the report size and review date visible and move detailed search logs to the supporting files.
 
 - Add question-led reading guides, complete primary landmarks, searchable aliases and affiliations, and separate first-public, journal issue and citation years.

@@ -30,6 +30,42 @@ class Coverage(unittest.TestCase):
         survey.save(self.root/"review.json", self.review)
         return reconcile(self.root, [self.work], repos or [])
 
+    def test_shared_citations_are_checked_before_synthesis(self):
+        from citation_index import coverage
+        # Normalized seeds, duplicate links, and a version represented under another ID.
+        survey.save(self.root/"forward-index.json", {
+            "PMID:50": ["100", "PMID:100"], "51": ["100", "101"],
+            "doi:10.1011/previous": ["10.1020/other", "arxiv:2001.01111"]})
+        survey.write_jsonl(self.root/"candidates.jsonl",[self.work, {"pmid":"51","title":""}])
+        report=self.report()
+        write_report(self.root,report)
+        result=survey.read(self.root/"out/citation-gaps.json")
+        self.assertEqual((result["shared"],result["with_title"],result["single_seed_unmatched"]),(2,1,1))
+        self.assertEqual(result["missing"],{"pmid:51":["pmid:100","pmid:101"]})
+        self.assertTrue(any("citation_limit" in i for i in report["issues"]))
+        self.assertIn("--no-abstracts",survey.query_args(result["queries"][0],"standard"))
+        self.review["citation_limit"]="Provider unavailable. One title remains unchecked."
+        self.assertFalse(self.report()["issues"])
+        survey.write_jsonl(self.root/"candidates.jsonl",[self.work, {"pmid":"51","title":"A new record"}])
+        self.assertEqual(self.report()["citation_index"]["missing"],{})
+        many=coverage({str(k):["301","302"] for k in range(1,127)},[])
+        self.assertEqual([q["max"] for q in many["queries"]],[50,50,26])
+        with self.assertRaises(ValueError):
+            coverage({"123":"456"},[])
+
+    def test_date_order_and_precision(self):
+        from unittest.mock import patch
+        import search_pubmed as pm
+        args=survey.query_args(dict(source="pubmed",query="literature",sort="pub_date"),"standard")
+        self.assertEqual(args[-2:],["--sort","pub_date"])
+        with self.assertRaises(ValueError):
+            survey.query_args(dict(source="crossref",query="literature",sort="pub_date"),"standard")
+        result=dict(uids=["42"])
+        result["42"]=dict(title="A new record",epubdate="2020 Nov 4",pubdate="2020 Nov",
+                          sortpubdate="2020/11/01 00:00")
+        with patch.object(pm,"_pause"), patch.object(pm,"get_json",return_value=dict(result=result)):
+            self.assertEqual(pm.esummary(["42"])["42"]["date"],"2020-11-04")
+
     def test_preflight(self):
         for expr in ['A OR B AND C', '(A OR B AND C)', '(A AND (B OR C)', 'A)', 'A AND "D']:
             with self.subTest(expr=expr), self.assertRaises(ValueError):

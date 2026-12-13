@@ -113,7 +113,7 @@ def esummary(ids):
             ep, pp = _ymd(r.get("epubdate")), _ymd(r.get("pubdate"))
             arxiv = norm_arxiv(aid.get("pii")) if (r.get("source") or "").lower() == "arxiv" else ""
             rows[pid] = dict(source="pubmed", arxiv=arxiv, pmid=pid, title=clean_title(r.get("title") or r.get("booktitle")), authors=authors,
-                             date=_first_date(ep, pp, sort_d), date_print=pp, date_epub=ep,
+                             date=_first_date(ep, pp) or sort_d, date_print=pp, date_epub=ep,
                              venue=r.get("fulljournalname"), venue_abbr=r.get("source"),
                              volume=r.get("volume", ""), issue=r.get("issue", ""), pages=r.get("pages", ""),
                              doi=aid.get("doi", ""), pmcid=aid.get("pmc", ""),
@@ -128,8 +128,8 @@ def _first_date(*cands):
     now = dt.date.today().isoformat()
     ok = sorted(c for c in cands if c and c[:len(c)] <= now[:len(c)])
     if ok:
-        # prefer the most specific among those sharing the earliest month
         first = ok[0][:7]
+        # Within one month use a real electronic day before an imprecise issue month.
         return max((c for c in ok if c[:7] == first), key=len)
     return next((c for c in cands if c), "")
 

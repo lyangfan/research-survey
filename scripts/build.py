@@ -465,7 +465,7 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
         out_repos.append(dict(fetched_at=r.get("fetched_at", ""), fetch_status=r.get("fetch_status", ""), repo=r.get("canonical") or r["repo"], stars=int(r["stars"]), forks=int(r.get("forks") or 0),
                               license=lic, last=last or "—", days=days, act=act, actIdx=acts.index(act), rel=rel_s,
                               actLabel=act_label, stable=act_label != act,
-                              cat=r.get("cat", "—"), what=r.get("what") or r.get("description", ""),
+                              cat=str(r.get("cat") or "").strip() or "—", what=r.get("what") or r.get("description", ""),
                               arch=r.get("arch", ""), run=r.get("run", ""), deps=r.get("deps", ""), lim=r.get("lim", ""),
                               archived=bool(r.get("archived")), dirs=";".join(as_list(r.get("dirs")))))
     out_repos.sort(key=lambda x: -x["stars"])
@@ -681,6 +681,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
             subs.setdefault("L_" + k, v)
     tpl = Path(HERE, "template.html").read_text(encoding="utf-8")
     for key, asset in (("READER_CSS", "reader.css"), ("READER_JS", "reader.js"),
+                       ("REPOSITORIES_JS", "repositories.js"),
                        ("GUIDE_CSS", "guide.css"), ("GUIDE_JS", "guide.js"), ("YEARS_JS", "years.js")):
         subs[key] = Path(HERE, asset).read_text(encoding="utf-8")
     outh = re.sub(r"\{\{([A-Za-z_0-9]+)\}\}", lambda m: str(subs.get(m.group(1), m.group(0))), tpl)

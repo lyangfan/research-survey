@@ -68,6 +68,7 @@ python survey.py build survey-data --strict
 - `analyze` 输出 `out/year-review.json` 供核对跨年记录。数据库的日期筛选可能同时命中在线日期、印刷日期或首次公开日期。逐条核实首发、在线和卷期。年度图可切换首发年和期刊年，文献表还可查引用年。
 - `concepts` 可选。同一组为同义词，组间为不同概念。按 `sources` 生成多组查询。`queries` 也可直接指定 `pubmed / europepmc / s2 / arxiv / openalex / crossref` 的检索式，以及 `refs / cites / page-ids / repo-cites` 的种子。检索方式由 `strategy` 标记。使用 `round` 区分轮次，`direction` 标明单一目标方向。先按实际执行顺序排列查询。
 - 对明确的时间范围，使用各库支持的 `from/to` 或 S2 的 `year`，同时填写 `meta.time_range`。具名检索与引文扩展可能返回窗口外记录，按首发日期筛选。严格构建拒绝范围外代表作。
+- 对容易被相关性排序挤出的近期论文，保留原查询，另加一组按发表日期排序的查询。PubMed 可用 `"sort":"pub_date"`、Europe PMC 用 `"sort":"FIRST_PDATE_D desc"`、arXiv 用 `"sort":"submittedDate"`。排序不限制检索时间。先由引文索引筛取题录时，执行[后引覆盖检查](review.md#后引覆盖检查)。
 - PubMed 的图书及报告条目标为 `pubmed_type: "book"`，章节题名与母书题名分开记录。按研究边界筛选，不能默认当成期刊论文。缺失整条 PMID 或摘要页结构异常仍报错。检查后使用 `--refresh` 重新取得损坏的缓存页。
 - 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，优先使用已有池中通过必收清单核对、计划内标识匹配或筛选通过的记录，跳过已排除项。无匹配时要求题名包含完整主题或命中每个概念组。再从中挑选术语、引文种子和 PubMed 作者或机构。成功追加的查询保存在计划中。失败的扩展批次单独存入 `out/failed-expansions/`，命令返回非零。可重试或改用其他来源，不带 `--rounds` 重跑原计划，并在 `review.followup` 说明处理。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。
 - `.survey/queries` 保存候选与逐条状态，`.survey/pages` 缓存已完成的 GET。`search` 跳过完整且内容指纹一致的输出，重试失败的查询。使用 `--refresh` 开新一轮，避免复用旧页面。`partial/failed` 返回 2，必须在报告中披露。`merge --allow-partial` 只供探索。审计拒绝不完整结果。`empty` 是已完成且零命中，未知来源的空文件不算有效轮次。

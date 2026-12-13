@@ -305,7 +305,8 @@ function syncDirection(){
  const bar=$('direction-bar');bar.hidden=!wDir;
  bar.textContent=wDir?tr('当前方向 · ','Direction · ')+DIRS[wDir].name+(primaryOnly?tr('（仅主方向）',' (primary only)'):''):'';
  if(wDir)button('direction-bar',tr('清除','Clear'),()=>filterDir(null));
- renderT();renderTL();rDir=null;document.querySelectorAll('.odc.clk').forEach(el=>el.classList.remove('on'));renderR();
+ // Follow a newly selected direction once. A local override replaces it, never intersects it.
+ renderT();renderTL();rDir=RDIRS?wDir:null;renderR(true);
  if(has.map){
   const counts=rows=>rows.filter(inDir).reduce((out,x)=>{if(x.country)out[x.country]=(out[x.country]||0)+1;return out},{});
   DATA.cntWork=counts(W);DATA.cntTeam=counts(T);

@@ -10,6 +10,7 @@
 - [ ] 已发表的预印本：`doi` 为正式版、`preprint_doi` 为预印本（`merge_dedup.py` 已自动合并；`possible_published` 列里的疑似对已人工确认），`date` 取预印本 **v1** 日期，`peer` 与 `status` 一致（`build.py --check` 会提示预印本 DOI 却标 `peer: true`）。Genome Research 等 `10.1101/gr.…` 期刊 DOI 没有被当成预印本。
 - [ ] 各方向重点可回到原文，关键限制与判断同屏。导读、主方向、交叉项、首发和期刊年份口径一致。
 - [ ] 核对逐篇资源与可用性声明、资料附录和项目引用。具名对象去向可追踪。剩余未知和未饱和方向有明确说明。
+- [ ] 后引索引中命中多篇种子的文献已逐项对照候选题名，未取回的记录和单一种子抽样限制已披露。仓库表在切换方向和搜索后，各分类数字等于实际行数。
 - [ ] 检索日志（`SURVEY_QUERY_LOG`）里有每条检索式、命中数和时间（arXiv、Crossref、滚雪球也在里面，无需手工补录）；逐条 DOI 核验在 `verify_lookups.tsv`；失败/降级的数据源（如 S2 429、OpenAlex 无 key 改用 Crossref 回退）写进“范围与方法”。
 - [ ] **没有只靠关键词检索**（`literature-search.md` §1b）：检索前写了必收清单并用 `recall_check.py verify` 核实；每个方向做了具名方法/工具/数据集检索；以综述/里程碑做了后向（和前向）滚雪球；挖掘了联盟/门户 Publications 页和仓库 “cite us”；每条 work 有 `found_via`（`build.py` 打印的 `[info] found_via` 汇总里没有大量空值）。
 - [ ] “范围与方法”默认收起，展开后的说明不超过三个短段，写清选材、计数和影响结论的覆盖缺口。筛选统计与正文一致。关键限制在相关结论旁仍可见。

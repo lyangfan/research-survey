@@ -77,6 +77,10 @@ def query_args(q, mode):
     n = int(q.get("max", MODES[mode]))
     if n < 1:
         raise ValueError("max must be positive")
+    if q.get("metadata_only") and src != "pubmed":
+        raise ValueError("metadata_only is available only for PubMed")
+    if q.get("sort") and src not in ("pubmed", "arxiv", "europepmc"):
+        raise ValueError(f"sort unsupported for {src}")
     if src in ("refs", "cites", "repo-cites", "page-ids"):
         seeds = q["seeds"]
         if not isinstance(seeds, list) or not seeds or any(not isinstance(s, str) or s.startswith(("-", "@")) for s in seeds):
@@ -121,6 +125,10 @@ def query_args(q, mode):
                 args += ["--"+k, q[k].replace("-", "/") if src == "pubmed" else q[k]]
     if src == "europepmc" and q.get("preprints"):
         args += ["--preprints"]
+    if q.get("metadata_only"):
+        args.append("--no-abstracts")
+    if q.get("sort"):
+        args += ["--sort", q["sort"]]
     return args
 
 

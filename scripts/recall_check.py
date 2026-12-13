@@ -386,6 +386,13 @@ def cmd_saturation(a):
             tot_d = sum(1 for r in rel if r["dir"] == d)
             nd = sum(1 for i in new_rel if rel[i]["dir"] == d)
             cd = sum(1 for i in rel_found if rel[i]["dir"] == d)
+            # Recovering previously skipped metadata is not a fresh low-yield search.
+            if name == "citation-recovery":
+                if nd:
+                    hist[d].clear()
+                    log(f"[saturation] {d}: {nd} newly matched via citation recovery. Restart low-yield checks.")
+                per.append(f"· +{nd}" if nd else "·")
+                continue
             if scope and d not in scope:
                 per.append(f"· +{nd}" if nd else "·")
                 continue
@@ -398,6 +405,8 @@ def cmd_saturation(a):
                   new_relevant=len(new_rel) if rel else "",
                   cumulative_relevant=f"{len(rel_found)}/{len(rel)}" if rel else "", kind="saturation")
     if rel:
+        if any(name == "citation-recovery" for name, _, _ in rounds):
+            print("\nCitation recovery is not a new low-yield search. Newly matched directions restart their round count.")
         sat = [d for d in dirs if saturated(hist[d], a.min_works, a.threshold)]
         print(f"\nsaturated (two consecutive low-yield rounds, >= {a.min_works} relevant works found, and each "
               f"round added < {a.threshold:.0%} of them): {', '.join(sat) or 'none'}")

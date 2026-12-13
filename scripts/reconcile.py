@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from common import aliases, norm_doi, read_records
+from citation_index import coverage as citation_coverage
 from discovery import target_queries, validate_boolean
 from publications import web_url, work_id
 
@@ -65,7 +66,8 @@ def reconcile(root, works, repos):
     meta = load(root/"meta.json", {})
     plan = load(root/"plan.json", {})
     review = load(root/"review.json", {})
-    active = bool(meta.get("review_required") or plan.get("targets") or (root/"review.json").exists())
+    index = root/"forward-index.json"
+    active = bool(meta.get("review_required") or plan.get("targets") or (root/"review.json").exists() or index.is_file())
     if not isinstance(review, dict):
         raise ValueError("review.json must be an object")
     ids = {work_id(w): w for w in works}
@@ -99,6 +101,17 @@ def reconcile(root, works, repos):
                 validate_boolean(q.get("source"), q.get("query", ""))
     candidate_file = root/"candidates.jsonl"
     candidates = read_records(candidate_file) if candidate_file.exists() else []
+    if index.is_file():
+        report = citation_coverage(load(index, {}), candidates)
+        result["citation_index"] = report
+        n = len(report["missing"])
+        if n:
+            warn(f"{n}/{report['shared']} multi-seed citation IDs lack candidate titles. See out/citation-gaps.json")
+            note = review.get("citation_limit")
+            if active and not label(note):
+                issue("Recover the remaining shared titles or explain the citation gap in review.citation_limit")
+            elif label(note):
+                result["followup"] = " ".join(filter(None,[result["followup"], note]))
     known = {k for w in works + candidates for k in aliases(w)}
     abstracts = {}
     for row in candidates:
@@ -210,6 +223,11 @@ def write_report(root, result):
     out = Path(root)/"out"
     out.mkdir(exist_ok=True)
     (out/"reconciliation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    if "citation_index" in result:
+        report = result["citation_index"]
+        (out/"citation-gaps.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+        print(f"[citations] {report['with_title']}/{report['shared']} shared IDs have candidate titles. "
+              f"{len(report['missing'])} missing. See out/citation-gaps.json")
     with (out/"resource-ledger.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["work", "name", "status", "note", "role", "url", "in_repository_table", "reason"])
