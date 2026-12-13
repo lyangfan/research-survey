@@ -53,7 +53,7 @@
 | Europe PMC | `TITLE:` `ABSTRACT:` `AUTH:` `AFF:`、`SRC:PPR`（预印本）/`SRC:MED`、短语双引号；（仅用户指定时间范围时）`FIRST_PDATE:[2024-01-01 TO 2026-10-01]` | `(FarmGTEx OR PigGTEx) AND SRC:PPR` |
 | Crossref | `query.bibliographic=` 适合按标题核对，不适合主题检索 | — |
 
-4. **迭代**：首轮结果按引用数和相关性浏览前 50–100 条 → 把新出现的术语加入同义词表 → 再检索，直到新增相关条目明显减少（饱和，用 `recall_check.py saturation` 按方向判断，见 §1b）。检索式、日期、命中数自动记入 `search_log.tsv`，整理成 `search_log.md` 写进报告的“范围与方法”。
+4. **迭代**。浏览首轮按引用数和相关性排序的前 50–100 条，把新术语加入同义词表并复查，用 `recall_check.py saturation` 按方向判断新增是否减少。随资料包保留记录检索式、日期和命中数的 `search_log.tsv`。正文只概括影响覆盖的因素。
 5. **总称不够用**：领域总称（“post-GWAS”“AI for science”）只能找到综述和自称属于该领域的新论文。每个方向一定要再按**具名方法/工具/数据集**检索（§1b）。
 
 ---
@@ -95,7 +95,7 @@
        --pool keyword='pm_*.jsonl,ep_*.jsonl,s2_*.jsonl' --pool names='name_*.jsonl' \
        --pool snowball='sb_refs*.jsonl,sb_cites*.jsonl' --pool mining='sb_repo*.jsonl,sb_page*.jsonl' --out recall.tsv
    ```
-   输出 Markdown 表（各策略召回、累计召回、各方向 `命中/总数`）和**所有策略都漏掉的清单**，同时写进检索日志（source `recall-check`）。对漏掉的条目：先按名称再检索、以它为种子再滚一轮，仍找不到才手工补（`manual`）。**关键词检索的召回率**（第一行）必须写进报告。
+   输出各策略召回、累计召回、各方向 `命中/总数` 和所有策略都漏掉的清单，同时写入检索日志（source `recall-check`）。对漏掉的条目先按名称检索、以它为种子再滚一轮，仍找不到才手工补（`manual`）。关键词召回及其分母保留在随附的召回表。
 9. **饱和**：每轮（关键词 / 名称 / 后向 / 前向 / 挖掘）筛选后，
    ```bash
    python scripts/recall_check.py saturation --round r1-keyword='pm_*.jsonl,ep_*.jsonl' \
@@ -103,7 +103,7 @@
        --relevant screening.csv
    ```
    `@DIR` 标出该轮针对的方向（不标 = 针对全部）。一个方向**饱和** = 至少 2 轮针对它、已找到 ≥5 篇相关工作、且最近连续两轮各自新增相关工作比例均 <5%。缺失、重复或失败的轮次会中断连续计数。未饱和的方向继续做名称检索或以最新相关工作为种子滚雪球。时间不够可以停，但要在报告里写明哪些方向未饱和。
-10. **来源构成**：成稿后 `python scripts/recall_check.py coverage <data_dir> --kw-pool 'pm_*.jsonl,ep_*.jsonl'`，输出各方向“作品数 / 各策略贡献数 / 仅靠关键词能找到的比例”的表，贴进 `narrative/scope.html`。
+10. **来源构成**。成稿后运行 `python scripts/recall_check.py coverage <data_dir> --kw-pool 'pm_*.jsonl,ep_*.jsonl'`，将各方向的作品数、各策略贡献数和仅靠关键词能找到的比例保留在随附的覆盖表。
 
 ### 实例：post-GWAS（2026-10 测试运行）
 - 主题“GWAS 之后：从关联信号到因果变异、基因与机制”，12 个方向（FM 精细定位、COLOC 共定位、TWAS、ANNO 功能注释、V2G 变异到基因、MR、QTL、DL 深度学习变异效应、EXP 实验验证、PRS、PLEIO 多效性、LIV 畜禽）。

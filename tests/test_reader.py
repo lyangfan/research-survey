@@ -30,6 +30,14 @@ class Reader(unittest.TestCase):
             p.wait_for_function("window.__SURVEY_READY__")
             p.add_style_tag(content="html{scroll-behavior:auto!important}")
             self.assertFalse(p.locator("#map").is_visible())
+            self.assertEqual(p.locator('#toc a[href="#scope"]').inner_text().split()[-1],"范围与方法")
+            scope = p.locator("#scope-details > summary")
+            self.assertIn("收录 10 项",scope.inner_text())
+            self.assertFalse(p.locator("#scope-body").is_visible())
+            scope.press("Enter")
+            self.assertTrue(p.locator("#scope-body").is_visible())
+            scope.press("Space")
+            self.assertFalse(p.locator("#scope-body").is_visible())
             self.assertEqual(p.locator(".fd-words p strong").first.inner_text(), "16.9%")
             self.assertIn("案例",p.locator(".fd-context").inner_text())
             self.assertAlmostEqual(p.locator(".fd-track").first.evaluate(
@@ -88,6 +96,7 @@ class Reader(unittest.TestCase):
             p.wait_for_url("**?ui=en*")
             p.wait_for_function("window.__SURVEY_READY__")
             self.assertIn("Findings",p.locator("#evidence h2").inner_text())
+            self.assertIn("Scope & methods",p.locator("#scope h2").inner_text())
             self.assertEqual(errors,[])
             browser.close()
 
@@ -100,6 +109,7 @@ class Reader(unittest.TestCase):
             for name in ("meta.json","works.json","repos.json","teams.json","timeline.json"):
                 shutil.copyfile(sample/name, folder/name)
             data = json.loads((sample/"analysis.json").read_text(encoding="utf-8"))
+            data["flow"] = dict(retrieved=18,unique=14,screened=14,excluded=4,included=10)
             first, second, third = data["claims"]
             first["evidence"][0]["chart"] = dict(metric="Count", total=50, rows=[["A",0],["B",49]])
             second["evidence"][0]["chart"] = dict(metric="Delay", unit="ms", rows=[["A",10],["B",20]])
@@ -124,6 +134,10 @@ class Reader(unittest.TestCase):
                 p.goto(out.as_uri()+"?ui=en")
                 p.wait_for_function("window.__SURVEY_READY__")
                 p.add_style_tag(content="html{scroll-behavior:auto!important}")
+                self.assertFalse(p.locator("#scope .flow").is_visible())
+                p.locator("#scope-details > summary").click()
+                self.assertEqual(p.locator("#scope .flow b:visible").all_inner_texts(),["18","14","14","4","10"])
+                p.locator("#scope-details > summary").click()
                 last = third if legacy else data["gaps"][0]
                 self.assertEqual(p.locator(".fd-major h3 strong").all_inner_texts(),
                                  [first["text"],second["text"],last["text"]])
@@ -171,6 +185,8 @@ class Reader(unittest.TestCase):
             p.wait_for_function("window.__SURVEY_READY__")
             p.add_style_tag(content="html{scroll-behavior:auto!important}")
             self.assertEqual(p.locator("#wt tbody tr").count(),120)
+            self.assertFalse(p.locator("#scope").is_visible())
+            self.assertEqual(p.locator('#toc a[href="#scope"]').count(),0)
             p.locator("#more").click()
             self.assertEqual(p.locator("#wt tbody tr").count(),240)
             p.locator("#wq").fill("work 499")
@@ -287,6 +303,10 @@ class Reader(unittest.TestCase):
             p.goto(out.as_uri()+"#taxonomy")
             p.wait_for_function("window.__SURVEY_READY__")
             p.add_style_tag(content="html,*{scroll-behavior:auto!important;transition:none!important}")
+            self.assertFalse(p.locator("#scope-body").is_visible())
+            p.locator("#scope-details > summary").click()
+            self.assertTrue(p.locator("#scope-body .res-summary").is_visible())
+            p.locator("#scope-body .res-summary summary").click()
             self.assertIn("Check archive",p.locator("#scope").inner_text())
             self.assertEqual(p.locator(".g-page:visible").count(),1)
             self.assertEqual(p.locator(".is-current .g-card").count(),2)

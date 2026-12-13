@@ -158,7 +158,12 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 0 40px
 <main>
 <section id="summary" data-req="html"><h2>{{L_sec_summary}}</h2>{{SUMMARY}}</section>
 <section id="evidence" data-req="evidence"><h2>{{L_sec_evidence}}</h2><div id="claims"></div></section>
-<section id="scope" data-req="html"><h2>{{L_sec_scope}}</h2>{{SCOPE}}</section>
+<section id="scope" data-req="scope">
+ <details id="scope-details">
+  <summary><h2>{{L_sec_scope}}</h2><span id="scope-facts"></span><span class="scope-toggle" aria-hidden="true"></span></summary>
+  <div id="scope-body">{{SCOPE}}</div>
+ </details>
+</section>
 
 <section id="timeline" data-req="events"><h2>{{L_sec_timeline}}</h2>
 <p class="sdesc">{{L_desc_timeline}}</p>
@@ -264,13 +269,14 @@ const textStyle={fontFamily:'Noto Sans CJK SC, PingFang SC, Microsoft YaHei, san
 const ACTC=['#16a34a','#0284c7','#ca8a04','#dc2626'];
 
 // ---------- hide empty sections, number sections, build TOC ----------
-if(DATA.review?.targets.length||DATA.review?.followup)$('scope')?.removeAttribute('data-req');
 const P=DATA.portals||[];
 // directions marked repo_expected:false (wet-lab / experimental): no code repos by design -> note + non-code resources
 const NOREPO=DK.filter(k=>DIRS[k].repo_expected===false),RDIRS=R.some(r=>r.dirs);
 const groups=['claims','debates','gaps'];
 const has={map:DATA.mapEnabled,evidence:groups.some(k=>DATA.analysis[k]?.length),works:W.length>0,teams:T.length>0,repos:R.length>0,events:E.length>0,portals:P.length>0,oss:R.length>0||NOREPO.length>0||W.some(w=>w.availability?.links.some(r=>r.repository))};
-document.querySelectorAll('[data-req]').forEach(el=>{const r=el.dataset.req;const ok=(el.id==="scope"&&DATA.analysis.flow)|| (r==='html'?el.innerText.trim().split('\n').length>1||el.querySelector('p,ul,ol,div,table'):has[r]);if(!ok)el.classList.add('hidden')});
+has.scope=$('scope-body').textContent.trim()||$('scope-body').querySelector('img,svg,table')||
+ DATA.analysis.flow||DATA.review?.targets.length||DATA.review?.followup;
+document.querySelectorAll('[data-req]').forEach(el=>{const r=el.dataset.req;const ok=r==='html'?el.innerText.trim().split('\n').length>1||el.querySelector('p,ul,ol,div,table'):has[r];if(!ok)el.classList.add('hidden')});
 let secNo=0;document.querySelectorAll('main section').forEach(s=>{if(s.classList.contains('hidden'))return;secNo++;const h=s.querySelector('h2');h.innerHTML=`<span class="no">${secNo}</span>`+h.innerHTML;
  const a=document.createElement('a');a.href='#'+s.id;a.textContent=secNo+' '+h.textContent.replace(/^\d+/,'');document.getElementById('toc').appendChild(a)});
 

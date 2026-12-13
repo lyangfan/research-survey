@@ -19,7 +19,7 @@ on keyword search alone (references/literature-search.md §1b).
               or a must list.
   coverage    for a finished data folder: per (primary) direction, how many works came from which
               strategy (works[].found_via), and — with --kw-pool — how many keyword search alone found.
-              Prints a Markdown table for narrative/scope.html.
+              Prints a Markdown table for the supporting audit files.
 
 Must-include list format (TSV or CSV, header recommended; '#' lines are comments):
   name    doi    title    dir    note

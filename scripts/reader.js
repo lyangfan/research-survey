@@ -206,11 +206,21 @@ function renderFindings(){
  refresh();
 }
 renderFindings();
+if(has.scope){
+ const facts=[];
+ if(W.length)facts.push(tr(`收录 ${W.length} 项`,`${W.length} ${W.length===1?'item':'items'}`));
+ if(DATA.checkDate)facts.push(tr('核查于 ','Checked ')+DATA.checkDate);
+ $('scope-facts').textContent=facts.join(' · ');
+ const fold=$('scope-details');
+ const label=fold.querySelector('.scope-toggle');
+ function updateLabel(){label.textContent=fold.open?tr('收起','Hide'):tr('展开','Show')}
+ updateLabel();
+ fold.addEventListener('toggle',updateLabel);
+}
 const flow=DATA.analysis.flow;
 if(flow){
- const labels={retrieved:tr('检索记录','Retrieved'),unique:tr('去重后','Unique'),screened:tr('已筛选','Screened'),excluded:tr('排除','Excluded'),included:tr('纳入','Included')};
- $('scope').classList.remove('hidden');
- $('scope').insertAdjacentHTML('beforeend',`<div class="flow">${Object.keys(labels).filter(k=>flow[k]!=null).map(k=>`<div>${labels[k]}<b>${esc(flow[k])}</b></div>`).join('')}</div>`)
+ const labels={retrieved:tr('检索','Retrieved'),unique:tr('去重后','Unique'),screened:tr('筛选','Screened'),excluded:tr('排除','Excluded'),included:tr('纳入','Included')};
+ $('scope-body').insertAdjacentHTML('beforeend',`<div class="flow" lang="${en?'en':'zh'}">${Object.keys(labels).filter(k=>flow[k]!=null).map(k=>`<div>${labels[k]}<b>${esc(flow[k])}</b></div>`).join('')}</div>`)
 }
 function external(url,label){
  return url?`<a href="${safeUrl(url)}" rel="noopener" target="_blank">${esc(label)} ↗</a>`:'';

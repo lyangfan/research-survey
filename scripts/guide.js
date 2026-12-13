@@ -142,12 +142,13 @@ if(DATA.review){
  $('resource-review').innerHTML=`<details class="res-ledger"><summary>${title}　${tr('有链接','Linked')} ${linked.length} / ${W.length}　${tr('待核实','Unverified')} ${unknown.length} ${status}</summary>
   <p>${tr('包括代码、数据、协议等。链接可访问性与独立复现分别判断。','Includes code, data and protocols. Availability alone does not establish reproducibility.')}</p>
   <div class="res-list">${W.map((w,i)=>`<div><button data-work="${i}">${esc(w.name)}</button>${availability(w)}</div>`).join('')}</div></details>`;
- if($('scope')&&(rv.targets.length||rv.followup)){
-  $('scope').classList.remove('hidden');
-  $('scope').insertAdjacentHTML('beforeend',`<div class="res-summary">${rv.targets.length?`<strong>${tr('预设检索对象','Planned targets')} · ${rv.targets.length}</strong>
-    <span>　${tr('待核实','Pending')} ${rv.targets.filter(t=>t.status==='pending').length}　${tr('排除','Excluded')} ${rv.targets.filter(t=>t.status==='excluded').length}</span>`:''}
-    ${incomplete.map(t=>`<p>${esc(t.name)} · ${t.status==='pending'?tr('待核实','Pending'):tr('排除','Excluded')} — ${esc(t.reason)}</p>`).join('')}
-    ${rv.followup?`<p>${esc(rv.followup)}</p>`:''}</div>`)
+ if(rv.targets.length||rv.followup){
+  const counts=rv.targets.length?`<strong>${tr('预设检索对象','Planned targets')} · ${rv.targets.length}</strong>
+   <span>　${tr('待核实','Pending')} ${rv.targets.filter(t=>t.status==='pending').length}　${tr('排除','Excluded')} ${rv.targets.filter(t=>t.status==='excluded').length}</span>`:'';
+  const reasons=incomplete.map(t=>`<p>${esc(t.name)} · ${t.status==='pending'?tr('待核实','Pending'):tr('排除','Excluded')} — ${esc(t.reason)}</p>`).join('');
+  const list=reasons?`<details><summary>${counts}</summary>${reasons}</details>`:counts;
+  $('scope-body').insertAdjacentHTML('beforeend',`<div class="res-summary">${list}
+   ${rv.followup?`<p>${esc(rv.followup)}</p>`:''}</div>`)
  }
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Collapse scope and methods by default. Keep the report size and review date visible and move detailed search logs to the supporting files.
+
 - Add question-led reading guides, complete primary landmarks, searchable aliases and affiliations, and separate first-public, journal issue and citation years.
 - Check mixed Boolean groups, run individual name probes and report pre-merge identifier ranks. Pause remaining requests for a rate-limited provider.
 - Reconcile paper-level code, data and other outputs against reviewed source files and visible repositories. Export a resource ledger and show unresolved evidence in the report.

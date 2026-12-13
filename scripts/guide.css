@@ -159,6 +159,10 @@
  #cover-actions{gap:6px}
  #cover-actions button{padding:9px 10px;font-size:13px}
 }
+@media print and (max-width:640px){
+ .g-cards{grid-template-columns:1fr}
+ .g-row{display:flex;flex-wrap:wrap}
+}
 @media print{
  #taxonomy{container-type:normal}
  #taxonomy #g-tree,#g-tabs,#g-modes,.g-links,.g-jump,.g-dates button,.g-bottom button,.yr-controls,.g-note{display:none!important}

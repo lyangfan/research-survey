@@ -47,7 +47,7 @@ PALETTE = ["#8b5cf6", "#0ea5e9", "#10b981", "#ef4444", "#f59e0b", "#6366f1", "#1
 
 LABELS = {
  "zh": dict(
-  toc="目录", sec_summary="执行摘要", sec_scope="范围、方法与计数口径", sec_timeline="发展路径",
+  toc="目录", sec_summary="执行摘要", sec_scope="范围与方法", sec_timeline="发展路径",
   sec_taxonomy="方向导读", sec_works="代表性工作", sec_teams="团队与进展", sec_map="地区热力图",
   sec_oss="开源项目", sec_trends="开放挑战与未来趋势", sec_caveats="注意事项与未核实项", sec_refs="参考文献与资料来源",
   desc_timeline="点击阶段卡片或类别标签可筛选时间轴；点击事件可展开详情与来源链接。下方图表按时间段统计各方向代表作数量（按主方向计）。",
@@ -84,7 +84,7 @@ LABELS = {
   desc_oss_none="下列资料按研究方向整理。",
   footer="本报告基于公开资料整理（检查日期 {check}）。“自报”“未核实”等标注请留意；引用时请以原始来源为准。"),
  "en": dict(
-  toc="Contents", sec_summary="Executive summary", sec_scope="Scope, method & counting rules", sec_timeline="Timeline",
+  toc="Contents", sec_summary="Executive summary", sec_scope="Scope & methods", sec_timeline="Timeline",
   sec_taxonomy="Reading guide", sec_works="Representative works", sec_teams="Teams & progress", sec_map="Geographic heatmap",
   sec_oss="Open-source projects", sec_trends="Open challenges & trends", sec_caveats="Caveats & unverified items", sec_refs="References",
   desc_timeline="Click a phase card or category chip to filter; click an event to expand details. The chart counts works per period and primary direction.",
@@ -600,7 +600,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     if fv:
         n_fv = sum(1 for w in works if as_list(w.get("found_via")))
         print(f"[info] found_via recorded for {n_fv}/{len(works)} works; strategies: "
-              + ", ".join(f"{k}={v}" for k, v in fv.most_common()) + " (state them in narrative/scope.html)")
+              + ", ".join(f"{k}={v}" for k, v in fv.most_common()) + " (see out/coverage.md after audit)")
         if set(fv) <= {"kw", "db"}:
             print("[info] only keyword search is recorded in found_via: add tool-name queries, snowballing and "
                   "portal/repo mining, and measure recall (references/literature-search.md §1b)")
@@ -622,7 +622,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
 
     data["analysis"] = analysis
     data["requests"] = requests
-    data["checkDate"] = check
+    data["checkDate"] = meta.get("check_date") or ""
     data["lang"] = lang
     data["mapEnabled"] = bool(teams and not no_map and meta.get("map", {}).get("enabled", True))
     data["locales"] = {code: dict(labels) for code, labels in LABELS.items()}
