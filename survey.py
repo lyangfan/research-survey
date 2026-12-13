@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Start, resume, and update a survey. Each project owns its plan, inputs, logs and reports."""
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
+import subprocess
+import sys
+import time
+
+SCRIPTS = Path(__file__).resolve().parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from common import aliases, dedup_key, norm_doi, read_records, today, write_jsonl
+from library import import_records, passages, rank, suggestions
+from audit import audit, screening_flow
+from discovery import concept_queries, followup, link_edges
+from merge_dedup import merge
+from publications import work_id
+from recall_check import Index, read_must
+
+MODES = {"quick": 50, "standard": 200, "deep": 500, "methods": 250, "discovery": 300, "update": 200}
+SOURCES = ("pubmed", "europepmc", "s2", "arxiv", "openalex", "crossref")
+
+
+def read(path, default=None):
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    if default is None:
+        raise ValueError(f"missing {path}")
+    return default
+
+
+def save(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def init(p, args):
+    if p.exists() and any(p.iterdir()):
+        raise ValueError("init requires an empty project directory")
+    topic = args.topic or p.name
+    default = ["pubmed", "europepmc"] if args.domain == "life" else (
+        ["arxiv", "s2"] if args.domain == "cs" else ["openalex", "crossref"])
+    queries = [dict(source=src, query=topic, strategy="kw") for src in default]
+    save(p/"plan.json", dict(mode=args.mode, topic=topic, domain=args.domain, queries=queries))
+    save(p/"meta.json", dict(title=topic, lang="zh-CN", check_date=today(),
+                             directions=[dict(key="MAIN", name=topic, short="Main")]))
+    for stem in ("works", "teams", "repos", "timeline", "portals"):
+        save(p/(stem+".json"), [])
+    save(p/"analysis.json", dict(claims=[], debates=[], gaps=[]))
+    (p/"narrative").mkdir()
+    for section in ("summary", "scope", "challenges", "caveats"):
+        (p/"narrative"/(section+".html")).touch()
+    (p/"must_include.tsv").write_text("name\tdoi\ttitle\tdir\tnote\n", encoding="utf-8")
+    (p/".gitignore").write_text(".survey/\nout/\n", encoding="utf-8")
+    print("Review plan.json and must_include.tsv before searching:", p)
+
+
+def query_args(q, mode):
+    src, term = q["source"], q.get("query", "")
+    n = int(q.get("max", MODES[mode]))
+    if n < 1:
+        raise ValueError("max must be positive")
+    if src in ("refs", "cites", "repo-cites", "page-ids"):
+        seeds = q["seeds"]
+        if not isinstance(seeds, list) or not seeds or any(not isinstance(s, str) or s.startswith(("-", "@")) for s in seeds):
+            raise ValueError("use an explicit list of seed IDs, repositories or URLs")
+        return ["snowball", src, *seeds, "--max", str(n), "--min-seeds", str(q.get("min_seeds", 1))]
+    if src not in SOURCES or not term or term.startswith("-"):
+        raise ValueError(f"invalid source/query: {src}")
+    args = ["search_" + src] + {"arxiv": ["--query"], "crossref": ["title"],
+                                "pubmed": []}.get(src, ["search"])
+    args += [term, "--rows" if src == "crossref" else "--max", str(n)]
+    if src == "s2":
+        if q.get("year"):
+            args += ["--year", q["year"]]
+        if q.get("from") or q.get("to"):
+            raise ValueError("use year for S2")
+    else:
+        for k in ("from", "to"):
+            if q.get(k):
+                if k == "to" and src == "crossref":
+                    raise ValueError("Crossref title search has no --to, use a different source")
+                args += ["--"+k, q[k].replace("-", "/") if src == "pubmed" else q[k]]
+    if src == "europepmc" and q.get("preprints"):
+        args += ["--preprints"]
+    return args
+
+
+def invoke(p, name, *args, env=None, check=True):
+    return subprocess.run([sys.executable, str(SCRIPTS/(name+".py")), *map(str, args)], cwd=p,
+                          env=env, check=check).returncode
+
+
+def paths(p, q, mode):
+    key = digest(json.dumps([q, mode], sort_keys=True).encode())[:20]
+    file = p/".survey"/"queries"/(key+".jsonl")
+    return file, Path(str(file)+".state.json")
+
+
+def search(p, plan, refresh=False):
+    """Only overlap independent providers. Run graph harvesting separately."""
+    groups = defaultdict(list)
+    for q in plan["queries"]:
+        if q not in groups[q["source"]]:
+            groups[q["source"]].append(q)
+    if not groups:
+        raise ValueError("empty plan")
+    log_path = p/"search_log.tsv"
+    if not log_path.exists():
+        log_path.write_text("time\tsource\tquery\thits\tretrieved\tout\textra\n",encoding="utf-8")
+    first = [groups.pop(k) for k in ("pubmed", "europepmc", "arxiv", "s2", "crossref") if k in groups]
+    def batch(queries):
+        return search_batch(p, dict(plan, queries=queries), refresh)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        codes = list(pool.map(batch, first))
+    codes.extend(batch(queries) for queries in groups.values())
+    return max(codes)
+
+
+def search_batch(p, plan, refresh=False):
+    problems = 0
+    for q in plan["queries"]:
+        file, state = paths(p, q, plan["mode"])
+        file.parent.mkdir(parents=True, exist_ok=True)
+        old = read(state, {})
+        if not refresh and old.get("format") == 2 and old.get("status") in ("success", "empty") and file.exists() and (
+                q["source"] != "local" or digest((p/q["file"]).read_bytes()) == old.get("input_hash")
+                ) and digest(file.read_bytes()) == old.get("hash"):
+            print("resume", file.name)
+            continue
+        generation = old.get("generation", 0) + int(refresh)
+        pages = p/".survey"/"pages"/file.stem/str(generation)
+        env = dict(os.environ, SURVEY_LOG_OUTPUT=str(file), SURVEY_PAGE_CACHE=str(pages), SURVEY_QUERY_LOG=str(p/"search_log.tsv"),
+                   SURVEY_LOOKUP_LOG=str(p/"verify_lookups.tsv"))
+        info = dict(query=q, format=2, status="running", generation=generation,
+                    started=dt.datetime.now().astimezone().isoformat())
+        save(state, info)
+        tmp = file.with_suffix(".part")
+        if tmp.exists():
+            tmp.unlink()
+        start = time.monotonic()
+        try:
+            src = q["source"]
+            if src == "local":
+                source = p/q["file"]
+                info["input_hash"] = digest(source.read_bytes())
+                rows = list(import_records(source))
+                code = 0
+            else:
+                args = query_args(q, plan["mode"])
+                code = invoke(p, *args, "--out", tmp, env=env, check=False)
+                rows = read_records(tmp) if tmp.exists() else []
+                if code == 0 and not tmp.is_file():
+                    code = 1
+                if src == "arxiv":
+                    time.sleep(3.1)
+            degraded = code != 0 or any(r.get("fallback_for") for r in rows)
+            status = ("partial" if rows else "failed") if degraded else ("success" if rows else "empty")
+            for r in rows:
+                r.setdefault("found_via", [q.get("strategy") or "kw:" + src])
+                if r["found_via"] == ["kw"]:
+                    r["found_via"] = ["kw:" + src]
+                r["query_ids"] = [file.stem]
+            if status != "failed":
+                write_jsonl(tmp, rows)
+                tmp.replace(file)
+                info["hash"] = digest(file.read_bytes())
+            info.update(status=status, count=len(rows), elapsed=round(time.monotonic()-start, 3))
+        except (OSError, KeyError, ValueError) as e:
+            info.update(status="failed", error=str(e))
+        info["requests_cached"] = len(list(pages.glob("*.page")))
+        save(state, info)
+        print(file.name, info["status"], info.get("count", ""), info.get("error", ""))
+        problems += info["status"] in ("failed", "partial")
+    if problems:
+        print("Incomplete queries. Retry search, or explicitly merge --allow-partial for exploration.")
+    return 2 if problems else 0
+
+
+def pools(p, plan, partial=False):
+    files = []
+    for q in plan["queries"]:
+        path, state = paths(p, q, plan["mode"])
+        info = read(state, {})
+        if info.get("status") not in ("success", "empty"):
+            if not partial:
+                raise ValueError(f"incomplete search: {state.name}")
+            if info.get("status") != "partial":
+                continue
+        if not path.is_file() or digest(path.read_bytes()) != info.get("hash"):
+            raise ValueError(f"missing or changed pool: {path}")
+        files.append(str(path))
+    if not files:
+        raise ValueError("no search pools")
+    return files
+
+
+def combine(p, plan, partial):
+    files = pools(p, plan, partial)
+    if (p/"cand_must.jsonl").is_file():
+        files.append(str(p/"cand_must.jsonl"))
+    sheet = p/"screening.csv"
+    target = p/"screening.next.csv" if sheet.exists() else sheet
+    invoke(p, "merge_dedup", *files, "--csv", target, "--out", "candidates.jsonl")
+    if target != sheet:
+        with sheet.open(encoding="utf-8-sig") as f:
+            decisions = {r["key"]: r for r in csv.DictReader(f)}
+        with target.open(encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            rows = list(reader)
+            cols = reader.fieldnames
+        with target.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=cols)
+            w.writeheader()
+            for r in rows:
+                old = decisions.get(r["key"], {})
+                for k in ("include", "featured", "dirs", "notes", "reason"):
+                    if k in old and k in r:
+                        r[k] = old[k]
+                w.writerow(r)
+        print("Prior decisions carried over by ID. Review screening.next.csv before replacing screening.csv.")
+
+
+def analyze(p, plan, args):
+    works = read(p/"works.json")
+    candidates = read_records(p/"candidates.jsonl") if (p/"candidates.jsonl").exists() else works
+    idx = Index(candidates)
+    query = args.query or plan["topic"]
+    vectors = read(args.vectors) if args.vectors else None
+    ranked = rank(candidates, query, vectors)
+    save(p/"out"/"ranking.json", [dict(key=dedup_key(r), title=r.get("title"), score=round(score, 5),
+                                      model="embedding" if vectors else "tfidf") for score, r in ranked])
+    suggestions_list = suggestions(candidates, plan["queries"])
+    save(p/"out"/"suggestions.json", suggestions_list)
+    save(p/"out"/"citation-proposals.json", link_edges(works, candidates))
+    files = pools(p, plan, partial=True) if (p/".survey"/"queries").exists() else []
+    if (p/"cand_must.jsonl").is_file():
+        files.append(p/"cand_must.jsonl")
+    flow = screening_flow(p, args.screened, files)
+    if flow:
+        states = [read(paths(p, q, plan["mode"])[1], {}) for q in plan["queries"]]
+        flow["incomplete"] = any(s.get("status") not in ("success", "empty") for s in states)
+        save(p/"out"/"flow.json", flow)
+    review = []
+    for w in works:
+        j, how = idx.find(w)
+        candidate = candidates[j] if j is not None else {}
+        review.append(dict(work=work_id(w), title=w.get("title"), priority="full_text" if (
+            w.get("featured") or plan["mode"] == "deep") else "abstract", matched_by=how,
+            abstract=candidate.get("abstract", ""), url=w.get("url"), alerts=candidate.get("review_alerts", [])))
+    texts = read(p/"fulltext.json", {})
+    for entry in review:
+        filename = texts.get(entry["work"])
+        if filename:
+            source = (p/filename).resolve()
+            if p not in source.parents or source.suffix.lower() not in (".txt",".md"):
+                raise ValueError("fulltext files must be .txt/.md inside the project")
+            entry["passages"] = passages(source.read_text(encoding="utf-8"),query)
+            entry["local_source"] = filename
+    save(p/"out"/"reading-list.json", review)
+    print("Wrote ranking, suggested follow-up searches and reading list. Review evidence before drafting claims.")
+
+
+def changes(before, after):
+    idx = Index(before)
+    new, changed, seen = [], [], set()
+    for r in after:
+        i, how = idx.find(r)
+        if i is None:
+            new.append(dedup_key(r))
+            continue
+        seen.add(i)
+        old = before[i]
+        delta = {k: [old.get(k), r[k]] for k in ("doi", "published", "title", "venue", "date", "review_alerts",
+                  "citations", "publication_year", "verification") if r.get(k) is not None and old.get(k) != r[k]}
+        if delta:
+            changed.append(dict(work=work_id(old), matched_by=how, fields=delta))
+    return dict(added=new, changed=changed, not_rediscovered=[work_id(w) for i, w in enumerate(before) if i not in seen])
+
+
+def update(p, plan, args):
+    before = read(p/"works.json")
+    if not before:
+        raise ValueError("update requires a reviewed works.json")
+    if not args.offline and search(p, plan, refresh=True):
+        raise ValueError("incomplete update, prior report untouched. Retry search and use update --offline")
+    after = merge(pools(p, plan))
+    report = changes(before, after)
+    report["review_claims"] = [c["text"] for k in ("claims", "debates", "gaps")
+        for c in read(p/"analysis.json", {}).get(k, []) if any(e["work"] in
+        {x["work"] for x in report["changed"]} | set(report["not_rediscovered"]) for e in c["evidence"])]
+    out = p/"out"/"updates"/dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    save(out/"changes.json", report)
+    write_jsonl(out/"candidates.jsonl", after)
+    for name in ("works.json", "meta.json", "analysis.json", "repos.json", "portals.json"):
+        if (p/name).exists():
+            shutil.copy2(p/name, out/name)
+    if args.resources and not args.offline:
+        if read(out/"repos.json", []):
+            invoke(out, "github_repos", "repos.json")
+        if read(out/"portals.json", []):
+            invoke(out, "check_urls", ".", "--only", "portals", "--write", "--no-fail")
+        for name, key in (("repos", "repo"), ("portals", "url")):
+            old = {r[key]: r for r in read(p/(name+".json"), [])}
+            report[name] = [r for r in read(out/(name+".json"), []) if old.get(r[key]) != r]
+        save(out/"changes.json", report)
+    import html
+    (out/"narrative").mkdir()
+    links = {dedup_key(w):w.get("title","") for w in after}
+    lines = ["<p>候选更新，需人工核实。原有统计和结论保留上一次审定的版本。</p>"]
+    for title, items in (("新增候选", [links[k] for k in report["added"]]),
+                         ("信息变化", [x["work"]+" · "+", ".join(x["fields"]) for x in report["changed"]]),
+                         ("本轮未检出", report["not_rediscovered"]), ("待复核结论", report["review_claims"])):
+        lines.append(f"<h3>{title} ({len(items)})</h3><ul>" + "".join(
+            "<li>"+html.escape(str(x))+"</li>" for x in items) + "</ul>")
+    (out/"narrative"/"summary.html").write_text("".join(lines), encoding="utf-8")
+    invoke(out, "build", ".", "--no-map", "-o", "review.html")
+    print("Review update proposals in", out, "Published inputs are unchanged.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
+                                         "build", "update", "benchmark", "audit", "run"])
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--topic")
+    parser.add_argument("--domain", choices=["life", "cs", "general"], default="general")
+    parser.add_argument("--mode", choices=MODES, default="standard")
+    parser.add_argument("--query")
+    parser.add_argument("--gold", type=Path)
+    parser.add_argument("--dataset", choices=("works.json", "candidates.jsonl"), default="works.json")
+    parser.add_argument("--vectors", type=Path)
+    parser.add_argument("--rounds", type=int, choices=range(4), default=0,
+                        help="extra discovery rounds for search/run (0-3, max five queries each)")
+    parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--resources", action="store_true")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--allow-partial", action="store_true")
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--no-map", action="store_true")
+    parser.add_argument("--world", type=Path)
+    parser.add_argument("--screened", default="screening.csv")
+    args = parser.parse_args()
+    p, cmd = args.project.resolve(), args.action
+    if cmd == "init":
+        return init(p, args)
+    if cmd == "benchmark":
+        return invoke(p, "benchmark", ".", args.gold.resolve() if args.gold else "gold.json", args.dataset)
+    if cmd in ("check", "build"):
+        opts = ["--strict"] if args.strict else []
+        if args.offline:
+            opts.append("--no-download")
+        if args.no_map:
+            opts.append("--no-map")
+        if args.world:
+            opts += ["--world", str(args.world.resolve())]
+        invoke(p, "build", ".", *opts, *(["--check"] if cmd == "check" else ["-o", "out/survey.html"]))
+        if cmd == "build":
+            invoke(p, "export_bibtex", ".", "--out", "out/references")
+        return
+    if cmd == "draft":
+        return invoke(p, "merge_dedup", "candidates.jsonl", "--screened", args.screened,
+                      "--works-draft", "works_draft.json")
+    if cmd == "verify":
+        if args.offline:
+            raise ValueError("verify uses live metadata providers")
+        if not read_must(str(p/"must_include.tsv")):
+            raise ValueError("fill must_include.tsv first")
+        return invoke(p, "recall_check", "verify", "must_include.tsv", "--jsonl", "cand_must.jsonl",
+                      "--lookup-log", "verify_lookups.tsv")
+    plan = read(p/"plan.json")
+    plan.setdefault("topic", read(p/"meta.json").get("title") or p.name)
+    plan.setdefault("mode", "standard")
+    plan.setdefault("queries", [])
+    if plan.get("concepts"):
+        for q in concept_queries(plan["concepts"], plan.get("sources", ["pubmed", "europepmc"])):
+            if q not in plan["queries"]:
+                plan["queries"].append(q)
+    if cmd == "audit":
+        pools(p, plan)
+        return audit(p, plan, lambda q: paths(p, q, plan["mode"]), args.screened)
+    if cmd in ("search", "run"):
+        if args.offline and any(q["source"] != "local" for q in plan["queries"]):
+            raise ValueError("offline search requires a local plan")
+        code = search(p, plan, args.refresh)
+        for number in range(args.rounds):
+            if code:
+                break
+            records = merge(pools(p, plan))
+            extra = followup(plan, records, 5)
+            if not extra:
+                break
+            for q in extra:
+                q["round"] = "expansion-" + str(len(plan["queries"]))
+            plan["queries"].extend(extra)
+            save(p/"plan.json",plan)
+            code = search(p, plan)
+            if code:
+                break
+            previous = {dedup_key(r) for r in records}
+            if not any(dedup_key(r) not in previous for r in merge(pools(p,plan))):
+                print("No new identities in this round. Stopping exploration, saturation not inferred.")
+                break
+        if cmd == "search" or code:
+            return code
+    if cmd in ("merge", "run"):
+        combine(p, plan, args.allow_partial)
+    if cmd in ("analyze", "run"):
+        if cmd == "run" and (p/"screening.next.csv").exists():
+            args.screened = "screening.next.csv"
+        analyze(p, plan, args)
+    if cmd == "update":
+        return update(p, plan, args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))
