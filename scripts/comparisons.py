@@ -53,6 +53,21 @@ def comparison_queries(works, meta, source, limit=5):
         limit -= 1
 
 
+def _short_label(name, explicit):
+    """Free prose needs a stronger name signal than a delimited list."""
+    if not 1 < len(name) <= 75 or not any(c.isalpha() for c in name) or "://" in name:
+        return False
+    words = name.split()
+    if len(words) > 7 or name.endswith("."):
+        return False
+    if explicit:
+        return True
+    if not any(c.isupper() or c.islower() for c in name):
+        return len(name) <= 18
+    return (any(c.isupper() for c in name) and
+            sum(not any(c.isupper() for c in word) and len(word) > 3 for word in words) == 0)
+
+
 def related_names(q, rows, known):
     """Only report leads that occur in a list containing BOTH search terms."""
     terms = {s.casefold() for s in q["terms"]}
@@ -64,14 +79,15 @@ def related_names(q, rows, known):
             s = r.get(field) or ""
             # Parentheses, standalone enumerations and labelled lists.
             groups = re.findall(r"[(（]([^()（）]{3,300})[)）]", s)
+            explicit = set(groups)
             groups.extend(part.strip() for part in re.split(r"[:：。!?！？\n]|\.(?:\s|$)", s)
                           if len(part) <= 300 and not re.search(r"[()（）]", part))
             for group in groups:
                 names = [re.sub(r"^(?:and|or)\s+", "", n.strip(), flags=re.I)
                          for n in re.split(r"[,，、;；]|\s+(?:and|or|et|und|y)\s+|[和与及]", group)]
                 if terms <= {n.casefold() for n in names}:
-                    found.update(n for n in names if 1 < len(n) <= 75 and n.casefold() not in known
-                                 and any(c.isalpha() for c in n) and not re.search(r"https?://|^\d", n))
+                    found.update(n for n in names if n.casefold() not in known
+                                 and _short_label(n, group in explicit))
         if found:
             leads.append(dict(names=sorted(found), source_ids=sorted(aliases(r)), title=r.get("title"),
                               url=r.get("url")))

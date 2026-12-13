@@ -320,6 +320,8 @@ class Coverage(unittest.TestCase):
               dict(title="Model One (Other, Unrelated)")]
         res=related_names(probes[0],docs,[])
         self.assertEqual(res[0]["names"],["Counterexample"])
+        text = "In this dataset, Model One, Archive, and related methods were tested."
+        self.assertFalse(related_names(probes[0],[dict(abstract=text)],[]))
         self.assertEqual(res[0]["source_ids"],["doi:10.1234/xyz"])
         self.assertFalse(related_names(probes[0],docs,["counterexample"]))
         self.assertFalse(list(comparison_queries(works[:1],{},"pubmed")))
