@@ -73,17 +73,10 @@ if(W.length){
  button('cover-actions',tr('浏览代表作','Browse works')+icon('arrow'),()=>go('works'));
  button('cover-actions',icon('network')+tr('探索图谱','Explore atlas'),()=>go('explore'));
 }
-function seal(i){
- let shapes='';
- for(let j=0;j<25;j++){
-  shapes+=`<ellipse cx="50" cy="50" rx="${41-j*.5}" ry="${12+i%4*3}" transform="rotate(${j*(6+i%4)+i*26} 50 50)" stroke-width=".85" stroke="currentColor" opacity=".68"/>`;
- }
- return `<svg class="seal" viewBox="0 0 100 100" fill="none" style="color:${['#168975','#357493','#be713b'][i%3]}" aria-hidden="true">${shapes}<circle cx="50" cy="50" r="4" fill="currentColor"/></svg>`;
-}
 const workByID=new Map(W.map(w=>[w.id,w]));
 const byIndex=new Map(W.map((w,i)=>[w.id,i]));
-const entries=groups.flatMap(key=>(DATA.analysis[key]||[]).map(c=>({...c,group:key})));
-const heading={claims:tr('关键发现','FINDING'),debates:tr('研究争议','DEBATE'),gaps:tr('待研究问题','OPEN QUESTION')};
+const entries=groups.flatMap(key=>(DATA.analysis[key]||[]).map((c,i)=>({...c,group:key,elementId:'fd-'+key+'-'+i})));
+const heading={claims:tr('关键发现','Finding'),debates:tr('研究争议','Debate'),gaps:tr('待研究问题','Open question')};
 const stance={support:tr('支持','Support'),challenge:tr('不同结论','Challenge'),context:tr('背景','Context')};
 const level={abstract:tr('摘要','Abstract'),full_text:tr('全文','Full text'),official:tr('官方资料','Official'),metadata:tr('元数据','Metadata')};
 function reviewHistory(c){
@@ -98,9 +91,120 @@ function reviewHistory(c){
 function cite(w,e){
  return `<button class="cite" data-work="${byIndex.get(w.id)}" title="${esc(w.title||w.name)}">[${w.refNumber}] ${esc(w.name.length>28?w.name.slice(0,26)+'…':w.name)} · ${level[e.level]} ↗</button>`;
 }
-$('claims').innerHTML=entries.map((c,i)=>`<article class="finding"><div><small>${heading[c.group]} <span>/ ${String(i+1).padStart(2,'0')}</span></small><h3>${esc(c.text)}</h3>
- <p>${esc(c.summary)}</p>${['conditions','limitations','next_step','resources','risk'].filter(k=>c[k]).map(k=>`<p>${esc(c[k])}</p>`).join('')}
- ${c.evidence.map(e=>cite(workByID.get(e.work),e)).join('')}${reviewHistory(c)}</div>${seal(i)}</article>`).join('');
+// The author chooses the order and comparable measurements. Legacy reports keep input order.
+function renderFindings(){
+ if(!entries.length)return;
+ const root=$('claims'),section=$('evidence');
+ const ranked=entries.filter(c=>c.focus).sort((a,b)=>a.focus.order-b.focus.order);
+ const main=ranked.length?ranked:entries.slice(0,3);
+ const other=entries.filter(c=>!main.includes(c));
+ const down='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>';
+ const fields={
+  conditions:tr('适用条件','Scope'), limitations:tr('解读限制','Limitations'),
+  risk:tr('风险','Risk'), next_step:tr('如何验证','Next step'), resources:tr('所需资源','Resources')
+ };
+ const hide=tr('收起证据','Hide evidence'), read=tr('查看证据','Show evidence');
+ const mast=document.createElement('div');
+ mast.className='fd-mast';
+ section.prepend(mast);
+ mast.append(section.querySelector('h2'));
+ const all=document.createElement('button');
+ all.type='button'; all.id='fd-all'; all.setAttribute('aria-controls','claims');
+ if(entries.length>1)mast.append(all);
+
+ function summary(c){
+  const mark=c.focus?.emphasis;
+  if(!mark)return esc(c.summary);
+  const i=c.summary.indexOf(mark);
+  return esc(c.summary.slice(0,i))+'<strong>'+esc(mark)+'</strong>'+esc(c.summary.slice(i+mark.length));
+ }
+ function plot(e){
+  const w=workByID.get(e.work);
+  const {rows,unit,total,highlight,caution,metric}=e.chart;
+  const max=total||(unit==='%'?100:Math.max(...rows.map(row=>row[1])));
+  const scale=total||unit==='%'?'':` · 0–${max} ${esc(unit)}`;
+  const bars=rows.map(([label,v])=>{
+   const key=label===highlight;
+   const value=total?`${v}/${total}`:v+(unit==='%'?'%':' '+esc(unit));
+   const graphic=total && total<=50?
+    `<span class="fd-blocks" aria-hidden="true">${Array.from({length:total},(_,j)=>`<i${j<v?' class="fd-fill"':''}></i>`).join('')}</span>`:
+    `<span class="fd-track" aria-hidden="true"><i class="fd-fill" style="width:${max?v/max*100:0}%"></i></span>`;
+   return `<div class="fd-row${key?' fd-key':''}"><span>${esc(label)}</span>${graphic}<b>${value}</b></div>`;
+  }).join('');
+  const status={preprint:tr('预印本','Preprint'),corrected:tr('已更正','Corrected'),
+   reported:tr('自报','Self-reported')}[w.verification];
+  const source=[status,level[e.level]].filter(Boolean).join(' · ');
+  return `<figure class="fd-plot${caution?' fd-attention':''}">
+   <figcaption><span>${esc(metric)}${scale}</span>
+    <button type="button" class="fd-source" data-work="${byIndex.get(w.id)}" title="${esc(workTip(w))} · ${esc(e.locator)}"
+     aria-label="${source} [${w.refNumber}] ${esc(w.name)} · ${esc(e.locator)}">${source} [${w.refNumber}] ↗</button>
+   </figcaption><div class="fd-bars">${bars}</div></figure>`;
+ }
+ function field(c,k){
+  return `<div class="fd-limit"><b>${fields[k]}</b>${esc(c[k])}</div>`;
+ }
+ function finding(c,i){
+  const major=main.includes(c);
+  const source=c.evidence.find(e=>e.chart);
+  const reviewed=c.evidence.some(e=>e.review);
+  const keys=Object.keys(fields).filter(k=>c[k]);
+  // With no common scale, show short scope notes alongside a featured finding.
+  const notes=major && !source && c.focus && !reviewed?keys.filter(k=>String(c[k]).length<=100).slice(0,2):[];
+  const id=c.elementId;
+  const attrs=`class="fd-trigger" type="button" id="${id}-toggle" aria-controls="${id}" aria-expanded="false"`;
+  const tag=reviewed?tr('全文复核','Reviewed'):(c.focus?.label||heading[c.group]);
+  const side=source?plot(source):notes.length?`<div class="fd-context">${notes.map(k=>field(c,k)).join('')}</div>`:'';
+  const title=major?`<div class="fd-face${side?'':' fd-wide'}">
+    <div class="fd-words"><h3><button ${attrs}>
+     <span class="fd-kicker"><span class="fd-idx">${String(i+1).padStart(2,'0')}</span>${esc(tag)}</span>
+     <span class="fd-action"><span class="fd-read">${read}</span><span class="fd-hide">${hide}</span>${down}</span>
+     <strong>${esc(c.text)}</strong>
+    </button></h3>${c.summary?`<p>${summary(c)}</p>`:''}</div>${side}</div>`:
+    `<h4><button ${attrs}><span>${reviewed?esc(tag)+' · ':''}${esc(c.text)}</span>${down}</button></h4>`;
+  const sources=source?[source,...c.evidence.filter(e=>e!==source)]:c.evidence;
+  const evidence=sources.map(e=>{
+   const w=workByID.get(e.work);
+   return `<li><div class="fd-refline">${cite(w,e)}<span>${stance[e.stance||'support']}</span>
+    ${external(e.url||w.url,e.locator)}</div><p>${esc(e.finding)}</p></li>`;
+  }).join('');
+  return `<article class="finding ${major?'fd-major':'fd-minor'}">${title}
+   <div class="fd-detail" id="${id}" role="group" aria-labelledby="${id}-toggle">
+    ${!major&&c.summary?`<p class="fd-note">${esc(c.summary)}</p>`:''}
+    <ul>${evidence}</ul>${keys.filter(k=>!notes.includes(k)).map(k=>field(c,k)).join('')}
+    ${reviewHistory(c)}
+   </div></article>`;
+ }
+ function column(title,items){
+  return items.length?`<div class="fd-column"><h3>${title}</h3>${items.map(finding).join('')}</div>`:'';
+ }
+ const questions=other.filter(c=>c.group!=='claims');
+ const questionTitle=questions.every(c=>c.group==='gaps')?tr('待研究问题','Open questions'):
+  questions.every(c=>c.group==='debates')?tr('研究争议','Debates'):tr('争议与待解问题','Debates and open questions');
+ const extra=column(tr('更多研究发现','More findings'),other.filter(c=>c.group==='claims'))+column(questionTitle,questions);
+ root.innerHTML=`<div class="fd-focus">${main.map(finding).join('')}</div>`+(extra?`<div class="fd-extra">${extra}</div>`:'');
+ const buttons=[...root.querySelectorAll('.fd-trigger')];
+ const isOpen=b=>b.getAttribute('aria-expanded')==='true';
+ function refresh(){
+  const every=buttons.every(isOpen);
+  all.setAttribute('aria-expanded',String(every));
+  all.innerHTML=(every?tr('全部收起','Collapse all'):tr('全部展开','Expand all'))+down;
+ }
+ function setOpen(b,on){
+  b.setAttribute('aria-expanded',String(on));
+  b.closest('.finding').classList.toggle('fd-open',on);
+ }
+ all.onclick=()=>{
+  const expand=!buttons.every(isOpen);
+  buttons.forEach(b=>setOpen(b,expand));
+  refresh();
+ };
+ root.addEventListener('click',event=>{
+  const b=event.target.closest('.fd-trigger');
+  if(b){setOpen(b,!isOpen(b));refresh()}
+ });
+ refresh();
+}
+renderFindings();
 const flow=DATA.analysis.flow;
 if(flow){
  const labels={retrieved:tr('检索记录','Retrieved'),unique:tr('去重后','Unique'),screened:tr('已筛选','Screened'),excluded:tr('排除','Excluded'),included:tr('纳入','Included')};
@@ -114,7 +218,7 @@ const attributes=[
  ['method','方法原理','Method'],['datasets','数据集','Datasets'],['requirements','数据需求','Requirements'],
  ['strengths','优势','Strengths'],['limitations','局限','Limitations'],['use_case','适用场景','Use case'],
  ['conditions','评测条件','Evaluation'],['contrib','主要贡献','Contribution'],['status','发表状态','Status'],
- ['date','首次公开','First public'],['citationYear','引用年份','Citation year'],['doi','DOI','DOI'],
+ documentDates?['date','记录日期','Record date']:['date','首次公开','First public'],['citationYear','引用年份','Citation year'],['doi','DOI','DOI'],
  ['authors','作者','Authors'],['inst','机构','Institution'],['found_via','检索来源','Discovery'],
  ['checked','核查日期','Checked']
 ];

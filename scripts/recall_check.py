@@ -110,7 +110,8 @@ def load_pool(files):
         if f.endswith(".csv"):
             for row in csv.DictReader(Path(f).read_text(encoding="utf-8-sig").splitlines(keepends=True)):
                 recs.append(dict(title=row.get("title"), doi=row.get("doi"), pmid=row.get("pmid"), arxiv=row.get("arxiv"),
-                                 preprint_doi=row.get("preprint_doi"), include=row.get("include"), dirs=row.get("dirs")))
+                                 preprint_doi=row.get("preprint_doi"), include=row.get("include"), dirs=row.get("dirs"),
+                                 authors=[row.get("first_author") or ""], url=row.get("url"), date=row.get("date")))
         else:
             data = read_records(f)
             recs += data if isinstance(data, list) else []
@@ -133,6 +134,12 @@ class Index:
             t = norm_title(r.get("title") or r.get("name"))
             if len(t) > 12:
                 self.titles.setdefault(t, i)
+            elif t and r.get("authors") and r["authors"][0] and not aliases(r):
+                # Never index short titles alone. Require a unique title+author key.
+                key = dedup_key(r)
+                if key in self.ids:
+                    self.ambiguous.add(key)
+                self.ids.setdefault(key, i)
         self.tlist = list(self.titles.items())
 
     def find(self, m, fuzzy=0.92):
@@ -146,6 +153,14 @@ class Index:
             return index, "id"
         t = norm_title(m.get("title"))
         if len(t) <= 12:
+            if t and m.get("authors") and m["authors"][0] and not aliases(m):
+                key = dedup_key(m)
+                if key in self.ids and key not in self.ambiguous:
+                    row = self.records[self.ids[key]]
+                    if (row["authors"][0] == m["authors"][0]
+                            and (m.get("url") or m.get("date"))
+                            and all(not m.get(k) or m[k] == row.get(k) for k in ("url", "date"))):
+                        return self.ids[key], "title+author"
             return None, ""
         if t in self.titles and not conflicting_ids(m, self.records[self.titles[t]]):
             return self.titles[t], "title"
@@ -291,11 +306,19 @@ def relevant_set(path):
             if (row.get("include") or "").strip() == "1":
                 out.append(dict(doi=norm_doi(row.get("doi")), pmid=row.get("pmid") or "", arxiv=norm_arxiv(row.get("arxiv") or ""),
                                 title=row.get("title") or "", dir=(row.get("dirs") or "—").split(";")[0] or "—"))
+                # Never fuzzy-match a short title. Only reuse an intact key for the exact screened record.
+                author = row.get("first_author")
+                if author and row.get("title") and not row.get("preprint_doi") and not aliases(out[-1]):
+                    key = dedup_key(dict(title=row["title"], authors=[author]))
+                    if key == row.get("key"):
+                        out[-1].update(authors=[author], url=row.get("url"), date=row.get("date"))
     elif path.endswith(".json"):
         for w in json.loads(Path(path).read_text(encoding="utf-8")):
             ds = w.get("dirs") if isinstance(w.get("dirs"), list) else str(w.get("dirs") or "").split(";")
             out.append(dict(doi=norm_doi(w.get("doi")), pmid=str(w.get("pmid") or ""), arxiv=norm_arxiv(w.get("arxiv") or ""),
                             title=w.get("title") or w.get("name") or "", dir=w.get("primary_dir") or (ds[0] if ds else "—")))
+            if w.get("authors") and not aliases(w):
+                out[-1].update(authors=w["authors"], url=w.get("url"), date=w.get("date"))
             if w.get("preprint_doi"):
                 out[-1]["alt"] = norm_doi(w["preprint_doi"])
     else:

@@ -115,6 +115,18 @@ def exercise(root, p, case, other, mode):
                 evidence=[evidence("target", "challenge"), evidence("other", "support")],
             )
         ]
+    # Synthetic display contracts. Leave quick mode on the legacy path.
+    if mode != "quick":
+        item.update(focus=dict(order=1, label=case["zh"], emphasis="Test"), limitations="Fixture only")
+    if mode in ("standard", "deep", "methods"):
+        chart = {
+            "standard": dict(unit="%", rows=[["Group A", 0], ["Group B", 63.5]]),
+            "deep": dict(total=10, rows=[["Site A", 4], ["Site B", 10]]),
+            "methods": dict(unit="ms", rows=[["Method A", 110], ["Method B", 90]]),
+        }[mode]
+        item["evidence"][0]["chart"] = dict(metric="Synthetic scale test", **chart)
+    if mode == "discovery":
+        analysis["debates"][0]["focus"] = dict(order=2)
     save(p / "analysis.json", analysis)
     expected = {"target"}
     if mode == "quick":

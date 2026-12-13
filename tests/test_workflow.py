@@ -66,6 +66,51 @@ class Metadata(unittest.TestCase):
                 issues.append, print, True)
             self.assertTrue(issues)
 
+    def test_evidence_chart_contract(self):
+        def errors(chart, focus=None, level="abstract", second=False):
+            ev = dict(work="mle", level=level, locator="table", finding="Synthetic data", chart=chart)
+            item = dict(text="Outcome", summary="Two sites", evidence=[ev])
+            if focus is not None:
+                item["focus"] = focus
+            if second:
+                item["evidence"].append(dict(ev))
+            issues = []
+            publications.check_analysis({"claims":[item]}, WORKS, issues.append, print, True)
+            return issues
+
+        focus = dict(order=1, emphasis="sites")
+        count = dict(metric="Cases", total=5, rows=[["A", 0], ["B", 5]])
+        rate = dict(metric="Coverage", unit="%", rows=[["A", 9.6]], highlight="A")
+        unit = dict(metric="Latency", unit="ms", rows=[["A", 0.5], ["B", 0]])
+        for chart in (count, rate, unit):
+            self.assertFalse(errors(chart, focus))
+        self.assertTrue(errors(rate))
+        self.assertTrue(errors(rate, focus, "metadata"))
+        self.assertTrue(errors(count, focus, second=True))
+        for bad in ({}, {"order":4}, {"order":True}, dict(focus, emphasis="missing"), dict(focus, chart=rate)):
+            self.assertTrue(errors(rate, bad))
+        for bad in (None, dict(rate, rows=[]), dict(rate, highlight="B"), dict(rate, unit=""),
+                    dict(rate, rows=[["A",100.1]]), dict(rate, rows=[["A",5],["A",1]]),
+                    dict(count, total=0), dict(count, total=4), dict(count, unit="kg"),
+                    dict(count, rows=[["A", 1.5]]), dict(unit, rows=[["A",2]]),
+                    dict(unit, rows=[["A",2]]*5), dict(unit, rows=[["A"],[]])):
+            self.assertTrue(errors(bad, focus), bad)
+        for number in (-1, True, "4", None, float("nan"), float("inf"), 2**54):
+            self.assertTrue(errors(dict(unit, rows=[["A",number],["B",4]]), focus), number)
+
+    def test_focus_across_sections(self):
+        data = survey.read(SAMPLE/"analysis.json")
+        data["gaps"][0]["focus"] = dict(order=1)
+        issues = []
+        publications.check_analysis(data, WORKS, issues.append, print, True)
+        self.assertTrue(any("order" in s for s in issues))
+        data["gaps"][0].pop("focus")
+        data["claims"][0]["evidence"][0]["stance"] = "context"
+        works = [dict(w,verification="retracted") if w["id"]=="mle" else w for w in WORKS]
+        issues = []
+        publications.check_analysis(data, works, issues.append, print)
+        self.assertTrue(any("chart" in s for s in issues))
+
     def test_index(self):
         title = "Long title for an example with different identifiers"
         idx = recall_check.Index([dict(doi="10.8888/ab", pmid="https://pubmed.ncbi.nlm.nih.gov/123/",
@@ -215,6 +260,26 @@ class Workflow(unittest.TestCase):
         self.assertEqual(row["date"],"2026")
         self.assertEqual(row["doi"],WORKS[1]["doi"])
 
+    def test_short_titles_need_an_exact_screening_record(self):
+        record = dict(title="分馆访谈纪要", authors=["读者组"], url="https://example.org/library-b", date="2026-02-20")
+        row = dict(key=common.dedup_key(record), first_author="读者组", title=record["title"], include="1",
+                   url=record["url"], date=record["date"])
+        path = self.p/"screening.csv"
+        with path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(row))
+            writer.writeheader()
+            writer.writerow(row)
+            writer.writerow(dict(row,title="不同标题"))
+        exact, edited = recall_check.relevant_set(str(path))
+        index = recall_check.Index([record])
+        self.assertEqual(index.find(exact)[0],0)
+        self.assertEqual(index.find(record)[0],0)
+        for other in (edited, dict(title=record["title"],authors=record["authors"]), dict(title=record["title"]), dict(exact, url="https://example.org/other"),
+                      dict(exact,date="2025"),dict(exact,doi="10.9999/mismatch")):
+            self.assertIsNone(index.find(other)[0])
+        self.assertIsNone(recall_check.Index([record,record]).find(exact)[0])
+        self.assertIsNone(recall_check.Index([dict(record,authors=["另一组"])]).find(exact)[0])
+
     def test_saturation(self):
         self.assertFalse(recall_check.saturated([("1",20,20), ("2",0,20)]))
         self.assertTrue(recall_check.saturated([("1",20,20), ("2",0,20), ("3",0,20)]))
@@ -230,6 +295,24 @@ class Workflow(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as log:
                 recall_check.cmd_saturation(args)
             self.assertIn("NOT saturated",log.getvalue())
+
+    def test_no_code_report_keeps_record_dates_and_neutral_labels(self):
+        meta = survey.read(SAMPLE/"meta.json")
+        for direction in meta["directions"]:
+            direction.update(repo_expected=False, no_repo_reason="Provided documents")
+        survey.save(self.p/"meta.json",meta)
+        row = dict(WORKS[0], venue_type="report", verification="reported", peer=False)
+        row.pop("first_public_date", None)
+        row.pop("cites", None)
+        row.pop("builds_on", None)
+        survey.save(self.p/"works.json", [row])
+        target = self.p/"report.html"
+        build.render(self.p, str(target), no_download=True, no_map=True)
+        html = target.read_text(encoding="utf-8")
+        self.assertIn('"documentDates": true',html)
+        self.assertIn('Research resources',html)
+        self.assertNotIn('directions covered are mainly experimental',html)
+        self.assertEqual(build.LABELS["en"]["sec_oss"], "Open-source projects")
 
     def test_no_map(self):
         with patch.object(build, "fetch_world", side_effect=AssertionError("offline")):

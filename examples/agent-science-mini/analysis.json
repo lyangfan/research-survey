@@ -1,22 +1,38 @@
 {
  "claims": [
   {
-   "text": "竞赛成绩可以量化工程能力",
-   "summary": "MLE-bench 收录了 75 项 Kaggle 竞赛。原论文中表现最好的配置在 16.9% 的任务上达到铜牌及以上水平。这个比例只对应原文的任务和配置。",
+   "text": "竞赛成绩衡量的是特定任务上的工程能力",
+   "summary": "在 MLE-bench 的 75 项竞赛中，表现最好的配置达到铜牌及以上水平的比例为 16.9%。结果只适用于原文的任务和设置。",
    "evidence": [
     {
      "work": "mle",
      "stance": "support",
-     "finding": "o1-preview 与 AIDE 组合在该基准中达到上述结果。",
+     "finding": "在原论文评测的配置中，o1-preview 与 AIDE 组合达到铜牌及以上水平的比例为 16.9%。",
      "level": "abstract",
      "locator": "Abstract",
-     "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html"
+     "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html",
+     "chart": {
+      "metric": "达到铜牌及以上水平的比例",
+      "unit": "%",
+      "rows": [
+       [
+        "o1-preview + AIDE",
+        16.9
+       ]
+      ],
+      "highlight": "o1-preview + AIDE"
+     }
     }
-   ]
+   ],
+   "focus": {
+    "order": 1,
+    "label": "竞赛评测",
+    "emphasis": "16.9%"
+   }
   },
   {
-   "text": "研究假设需要实验反馈",
-   "summary": "Co-Scientist 团队在实验室检验了部分药物重定位假设。CRESt 则将材料建模、候选选择与机器人实验接在一起。两种路线都让实验结果参与判断。",
+   "text": "两种研究路线都用实验结果检验候选",
+   "summary": "Co-Scientist 团队在实验室检验部分假设，CRESt 把候选选择与机器人实验连接起来。两者均用实验结果判断候选。",
    "evidence": [
     {
      "work": "co-scientist",
@@ -34,10 +50,17 @@
      "locator": "Abstract",
      "url": "https://pubmed.ncbi.nlm.nih.gov/40987343/"
     }
-   ]
+   ],
+   "focus": {
+    "order": 2,
+    "label": "实验检验",
+    "emphasis": "实验结果"
+   },
+   "conditions": "案例分别涉及药物重定位和材料筛选。",
+   "limitations": "验证对象和判据不同，不能直接比较成功率。"
   },
   {
-   "text": "端到端系统已经进入基准评测",
+   "text": "端到端系统已开始区分有引导任务和开放探索",
    "summary": "AI-Researcher 将文献调研、算法实现与论文写作串联起来。配套的 Scientist-Bench 分别考察有引导的任务与开放探索。",
    "evidence": [
     {
@@ -80,7 +103,12 @@
      "locator": "Abstract",
      "url": "https://papers.nips.cc/paper_files/paper/2025/hash/0d904d300a105809a2114d727851e759-Abstract-Conference.html"
     }
-   ]
+   ],
+   "focus": {
+    "order": 3,
+    "label": "能力边界",
+    "emphasis": "选题和方法设计"
+   }
   }
  ],
  "gaps": [

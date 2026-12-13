@@ -140,7 +140,8 @@
 旧数据可按原格式普通构建。`survey.py check DATA --strict` 用于交付前检查。严格模式要求非空的代表作、来源记录、作者、贡献、核查日期、明确状态和至少一条有依据的发现。相关命令见[完整流程](workflow.md)。
 
 - `id` 建议为稳定的字符串。未提供时使用去重键，补录 DOI 时键可能改变。`cites` 和 `builds_on` 分别是引用和方法继承的目标 ID 列表，`datasets` 是数据集名列表。核对 `out/citation-proposals.json` 后才写入成稿。比较视图可填写 `method`、`requirements`、`strengths`、`limitations`、`use_case` 和 `conditions`。
-- `date` 与 `first_public_date` 同义，同时存在时须一致。`preprint_date` 取 v1，`published_online` 取正式版在线日期。`publication_year` 使用所引用版本的年份，例如预印本 2024 年首发、会议 2025 年收录，时间轴用 2024 年，引用会议版用 2025 年。`retrieved_at` 记录获取时间。`checked` 或 `checked_at` 是复核日期，精确到日。草稿中的待办提示应在实际核查后处理。
+- 未公开的调研材料可使用 `venue_type: "report"`，以 `date` 记录材料落款日，省略 `first_public_date`，说明材料来源、访问限制与日期口径。不得把未公开材料标为已发表。
+- 公开文献的 `date` 与 `first_public_date` 同义，同时存在时须一致。`preprint_date` 取 v1，`published_online` 取正式版在线日期。`publication_year` 使用所引用版本的年份，例如预印本 2024 年首发、会议 2025 年收录，时间轴用 2024 年，引用会议版用 2025 年。`retrieved_at` 记录获取时间。`checked` 或 `checked_at` 是复核日期，精确到日。草稿中的待办提示应在实际核查后处理。
 - `verification` 可以是 `published_verified`、`accepted_verified`、`preprint`、`reported`、`unverified`、`corrected` 或 `retracted`。正式发表或录用需 `peer: true` 并提供 `verification_url`。勘误、撤稿也要附核实链接。撤稿不得支持结论。`review_alerts` 提示勘误等风险，复核结果记入 `alert_resolution`。待核实条目不能直接通过严格构建。
 
 ## analysis.json
@@ -166,3 +167,38 @@
 `work` 引用 `works.json` 中的工作。`level` 取 `metadata`、`abstract`、`full_text`、`official`，`locator` 记录摘要、段落、图表或页码。`url` 可直接定位原文，缺省时使用文献链接。`stance` 取 `support`、`challenge` 或 `context`。争议与空白使用相同结构，争议须有支持和质疑两种证据。可补充 `conditions`、`risk`、`resources`、`limitations`、`next_step`。详见[示例](../examples/agent-science-mini/analysis.json)。
 
 选填 `flow`，复核 `out/flow.json` 中的 `retrieved`、`unique`、`screened`、`excluded`、`included`、`pending`、`unexplained` 和 `incomplete`。来源未完成、筛选未决或缺排除理由时先补查。无法恢复历史检索记录时省略该对象并说明局限。
+
+### 怎样选重点与画图
+
+从 `claims`、`debates`、`gaps` 合选 1–3 条能改变读者判断的重点。优先回答用户最关心的问题、最容易误读的差异、仍影响决策的未知。每条只传达一个信息，保留会改变解读的前提。按阅读顺序排，避免与摘要逐句重复。没有明确排序的旧项目按原顺序展示前三条，不自动推断重要性。其余条目默认折叠，标题仍要让读者知道点开能看到什么。
+
+- `text` 是加粗的短标题，`summary` 用一两句给出关键证据及边界。重点条目添加 `focus`，其中 `order` 取 1、2、3，跨组唯一。可选 `label` 标示阅读角度，`emphasis` 是 `summary` 中要加粗的原文片段。全部填纯文本。
+- 只有一条文字判断也可以作为重点。此时省略图，在 `conditions`、`limitations` 中各写一句最关键的条件或限制。定性访谈可以并列研究情境与相反案例，历史研究可以写适用时期与史料缺口。没有共同尺度的结果不按文献数、支持票数或主观置信度画条形图。
+- 数值图直接写在重点条目中提供数字的那条 `evidence` 里。每个重点最多一张图，保留原文定位、版本和阅读层级。先确认各行来自同一来源，研究对象、分母、时间窗、测量和评估口径可比。若有关键差异，在章首明说。差异使比较失效时改用文字。涉及负数、区间估计、不同基线或必须同时展示误差时，用文字保留方向和不确定性。
+- 例如生物学优先核对物种、群体与终点，算法比较核对数据划分和预算，工程测量核对单位与工况，社会科学区分相关和因果。不能隐藏反证，不能从摘要补猜缺失数值。
+
+下例仅演示字段，假设 `demo` 在同一任务、同一设备下报告两组耗时。数字为示意值。
+
+```json
+{
+  "text": "小批量任务中，方案乙耗时更短",
+  "summary": "同一设备上耗时从 120 ms 降至 85 ms。尚未评估大批量任务。",
+  "focus": {"order": 1, "label": "运行耗时", "emphasis": "85 ms"},
+  "evidence": [{
+    "work": "demo", "level": "full_text", "locator": "Table 2",
+    "finding": "批量为 8 时，甲和乙的中位耗时分别为 120 ms 和 85 ms。",
+    "chart": {
+      "metric": "中位耗时", "unit": "ms",
+      "rows": [["方案甲", 120], ["方案乙", 85]], "highlight": "方案乙"
+    }
+  }]
+}
+```
+
+| 图中数值 | 填写规则 | 比例尺 |
+|---|---|---|
+| 百分比 | `"unit": "%"`，数值 0–100，例如 8.5 表示 8.5% | 固定 0–100% |
+| 共同分母的计数 | 填 `"total": 50`，不填 `unit`，各行取 0 到分母之间的整数 | 显示分子和分母，分母不超过 50 时一格代表一个计数 |
+| 同单位的非负测量值 | `unit` 填原始单位，例如 `ms`，至少两行，零点应有实际意义 | 从零到图中最大值，标明单位 |
+
+每张图最多 4 行，标签不能重复。可选 `highlight` 指定需强调的行名，若要提示风险可加 `"caution": true`。颜色不代表显著性。脚本只校验结构和取值，作者仍需逐项核对原文与可比性。PDF 复核会保留受影响条目的排序，撤下其图表、标签和局部加粗，按[全文补充流程](fulltext.md)核对后再编排。

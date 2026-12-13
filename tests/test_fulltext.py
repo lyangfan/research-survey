@@ -92,6 +92,19 @@ class Handoff(unittest.TestCase):
         survey.save(checked,form)
         return state, checked
 
+    def test_review_invalidates_only_affected_display(self):
+        analysis = survey.read(self.p/"analysis.json")
+        affected = analysis["claims"][1]
+        affected["evidence"][1]["chart"] = dict(metric="Test",unit="%",rows=[["A",9]])
+        survey.save(self.p/"analysis.json", analysis)
+        state, checked = self.receive_mock("co-scientist")
+        revised, _ = fulltext.apply_review(analysis, survey.read(checked), state, self.private)
+        item = revised["claims"][1]
+        self.assertEqual(item["focus"], {"order":2})
+        self.assertNotIn("chart",item["evidence"][1])
+        self.assertIn("chart",affected["evidence"][1])
+        self.assertEqual(revised["claims"][0], analysis["claims"][0])
+
     def test_cumulative_revisions(self):
         self.cli("build","--strict")
         original = (self.p/"out/survey.html").read_bytes()

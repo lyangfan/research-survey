@@ -30,7 +30,17 @@ class Reader(unittest.TestCase):
             p.wait_for_function("window.__SURVEY_READY__")
             p.add_style_tag(content="html{scroll-behavior:auto!important}")
             self.assertFalse(p.locator("#map").is_visible())
-            p.locator(".cite").first.click()
+            self.assertEqual(p.locator(".fd-words p strong").first.inner_text(), "16.9%")
+            self.assertIn("案例",p.locator(".fd-context").inner_text())
+            self.assertAlmostEqual(p.locator(".fd-track").first.evaluate(
+                "el=>el.firstChild.getBoundingClientRect().width / el.getBoundingClientRect().width"),.169,delta=.001)
+            p.locator(".fd-source").first.click()
+            self.assertIn("16.9%", p.locator("#drawer").inner_text())
+            p.keyboard.press("Escape")
+            trigger = p.locator(".fd-trigger").first
+            trigger.press("Enter")
+            self.assertEqual(trigger.get_attribute("aria-expanded"),"true")
+            p.locator("#claims .cite").first.click()
             self.assertIn("16.9%", p.locator("#drawer").inner_text())
             p.keyboard.press("Escape")
             p.locator("#jump").click()
@@ -78,6 +88,65 @@ class Reader(unittest.TestCase):
             p.wait_for_url("**?ui=en*")
             p.wait_for_function("window.__SURVEY_READY__")
             self.assertIn("Findings",p.locator("#evidence h2").inner_text())
+            self.assertEqual(errors,[])
+            browser.close()
+
+    def test_focus_and_legacy_reports(self):
+        import json
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            folder = Path(tmp)
+            sample = ROOT/"examples"/"agent-science-mini"
+            for name in ("meta.json","works.json","repos.json","teams.json","timeline.json"):
+                shutil.copyfile(sample/name, folder/name)
+            data = json.loads((sample/"analysis.json").read_text(encoding="utf-8"))
+            first, second, third = data["claims"]
+            first["evidence"][0]["chart"] = dict(metric="Count", total=50, rows=[["A",0],["B",49]])
+            second["evidence"][0]["chart"] = dict(metric="Delay", unit="ms", rows=[["A",10],["B",20]])
+            data["gaps"][0].update(focus=dict(order=3, label="<svg>"), summary="Needs <em>review</em>")
+            data["debates"][0].pop("focus")
+            browser = pw.chromium.launch()
+            p = browser.new_page(viewport={"width":390,"height":844})
+            p.set_default_timeout(5000)
+            p.context.set_offline(True)
+            errors = []
+            p.on("pageerror", lambda e:errors.append(str(e)))
+            for legacy in (False,True):
+                if legacy:
+                    for group in ("claims","debates","gaps"):
+                        for item in data[group]:
+                            item.pop("focus",None)
+                            for ev in item["evidence"]:
+                                ev.pop("chart",None)
+                (folder/"analysis.json").write_text(json.dumps(data),encoding="utf-8")
+                out = folder/("legacy.html" if legacy else "focus.html")
+                build.render(folder, str(out), no_download=True, strict=True, no_map=True)
+                p.goto(out.as_uri()+"?ui=en")
+                p.wait_for_function("window.__SURVEY_READY__")
+                p.add_style_tag(content="html{scroll-behavior:auto!important}")
+                last = third if legacy else data["gaps"][0]
+                self.assertEqual(p.locator(".fd-major h3 strong").all_inner_texts(),
+                                 [first["text"],second["text"],last["text"]])
+                self.assertEqual(p.locator(".fd-detail:visible").count(),0)
+                self.assertEqual(p.locator(".fd-plot").count(),0 if legacy else 2)
+                if not legacy:
+                    self.assertEqual(p.locator(".fd-blocks").last.locator(".fd-fill").count(),49)
+                    self.assertEqual(p.locator(".fd-row b").all_inner_texts(),["0/50","49/50","10 ms","20 ms"])
+                    self.assertAlmostEqual(p.locator(".fd-track").first.evaluate(
+                        "el=>el.firstChild.offsetWidth/el.offsetWidth"),.5,delta=.01)
+                    self.assertIn("<svg>",p.locator(".fd-kicker").last.inner_text())
+                    self.assertEqual(p.locator(".fd-words em").count(),0)
+                p.locator("#fd-all").click()
+                self.assertEqual(p.locator(".fd-detail:visible").count(),5)
+                self.assertEqual(p.locator("#claims .cite:visible").count(),9)
+                self.assertEqual(p.locator(".fd-refline a[href^='https:']").count(),9)
+                self.assertIn("Challenge",p.locator("#claims").inner_text())
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),391)
+                p.locator("#fd-all").click()
+                self.assertEqual(p.locator(".fd-detail:visible").count(),0)
+                p.emulate_media(media="print")
+                self.assertEqual(p.locator("#claims .cite:visible").count(),9)
+                p.emulate_media(media="screen")
             self.assertEqual(errors,[])
             browser.close()
 
@@ -136,7 +205,8 @@ class Reader(unittest.TestCase):
             p.locator("#request-list button[data-copy]").first.click()
             self.assertEqual(p.evaluate("window.testCopiedDOI"), "10.1038/s41586-026-10644-y")
             p.locator("#request-list summary").first.click()
-            self.assertIn("研究假设",p.locator("#request-list details").first.inner_text())
+            self.assertIn(p.locator(".fd-major h3 strong").nth(1).inner_text(),
+                          p.locator("#request-list details").first.inner_text())
             with p.expect_download() as transfer:
                 p.locator("#request-download").click()
             download = transfer.value.path().read_text(encoding="utf-8")
@@ -169,6 +239,9 @@ class Reader(unittest.TestCase):
             cli("revise","--review",review)
             revised = next((root/"out"/"revisions").glob("*/survey.html"))
             p.goto(revised.as_uri())
+            reviewed = p.locator(".finding").filter(has=p.locator(".review-diff"))
+            self.assertIn("Revised summary",reviewed.inner_text())
+            reviewed.locator(".fd-trigger").click()
             p.locator(".review-diff summary").click()
             self.assertIn("PDF p. 2",p.locator(".review-diff").inner_text())
             self.assertIn("Reviewed finding",p.locator(".review-diff").inner_text())

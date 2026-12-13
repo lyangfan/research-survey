@@ -79,10 +79,10 @@ LABELS = {
   th_portal="名称", th_kind="类型", th_org="机构", th_scope="覆盖范围/数据", th_access="访问方式", th_url="链接状态", all_kinds="全部类型",
   url_ok="✓ 可访问", url_dead="✗ 无法访问", url_blocked="? 拒绝脚本访问", url_unchecked="未检查",
   featured_only="★ 仅里程碑", featured_tip="里程碑/旗舰工作", preprint_link="预印本", act_stable="成熟稳定（低频更新）",
-  oss_by_dir="各方向开源情况", oss_norepo_dirs="以实验为主、不发布代码仓库的方向", no_repo_badge="无代码仓库",
-  no_repo_default="该方向以湿实验为主，通常不发布代码仓库。", alt_resources="可用的非代码资源（数据集/实验方案/数据门户/生物样本库）：",
+  oss_by_dir="各方向开源情况", oss_norepo_dirs="各方向的研究资源", no_repo_badge="无代码仓库",
+  no_repo_default="本调研未收录该方向的代码仓库。", alt_resources="相关资料",
   repos_n="{n} 个仓库", repos_none="本报告未收录该方向的仓库",
-  desc_oss_none="本报告收录的方向以实验研究为主，通常不发布代码仓库，因此未收录 GitHub 仓库；各方向可用的数据集、实验方案与数据门户见下。",
+  desc_oss_none="下列资料按研究方向整理。",
   footer="本报告基于公开资料整理（检查日期 {check}）。“自报”“未核实”等标注请留意；引用时请以原始来源为准。"),
  "en": dict(
   toc="Contents", sec_summary="Executive summary", sec_scope="Scope, method & counting rules", sec_timeline="Timeline",
@@ -117,11 +117,11 @@ LABELS = {
   th_portal="Name", th_kind="Type", th_org="Organisation", th_scope="Coverage / data", th_access="Access", th_url="Link status", all_kinds="All types",
   url_ok="✓ reachable", url_dead="✗ unreachable", url_blocked="? blocks scripts", url_unchecked="not checked",
   featured_only="★ Landmarks only", featured_tip="landmark / flagship work", preprint_link="preprint", act_stable="Mature (infrequent updates)",
-  oss_by_dir="Open source by direction", oss_norepo_dirs="Experimental directions without code repositories", no_repo_badge="no code repos",
-  no_repo_default="Mainly wet-lab / experimental work; code repositories are usually not released.",
-  alt_resources="Non-code resources (datasets, protocols, data portals, biobanks):",
+  oss_by_dir="Open source by direction", oss_norepo_dirs="Research resources by direction", no_repo_badge="no code repos",
+  no_repo_default="No repository was included for this direction.",
+  alt_resources="Related resources",
   repos_n="{n} repos", repos_none="no repository included",
-  desc_oss_none="The directions covered are mainly experimental and usually do not release code, so no GitHub repositories are listed; datasets, protocols and portals per direction are shown below.",
+  desc_oss_none="Resources are grouped by research direction.",
   footer="Compiled from public sources (checked {check}). Mind the 'self-reported' / 'unverified' labels; cite original sources."),
 }
 DEFAULT_LEVELS = {"zh": ["原型/基准", "论文或开源系统", "高影响力发表或实验验证", "产品化/规模化应用"],
@@ -624,7 +624,22 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     data["checkDate"] = check
     data["lang"] = lang
     data["mapEnabled"] = bool(teams and not no_map and meta.get("map", {}).get("enabled", True))
-    data["locales"] = LABELS
+    data["locales"] = {code: dict(labels) for code, labels in LABELS.items()}
+    if all_norepo and not repos:
+        for code, title in (("zh", "研究资源"), ("en", "Research resources")):
+            data["locales"][code]["sec_oss"] = title
+        if "sec_oss" not in meta.get("labels", {}):
+            L["sec_oss"] = data["locales"].get(lang, data["locales"]["zh"])["sec_oss"]
+    data["documentDates"] = any(w.get("venue_type") == "report" and not w.get("first_public_date") for w in works)
+    if data["documentDates"]:
+        for code, text in (("zh", "按方向、状态、记录年份或引用年筛选。点击详情查看证据。"),
+                           ("en", "Filter by direction, status, record year or citation year. Open details for evidence.")):
+            data["locales"][code]["desc_works"] = text
+        if "desc_works" not in meta.get("labels", {}):
+            L["desc_works"] = data["locales"].get(lang, data["locales"]["zh"])["desc_works"]
+        if "footer" not in meta.get("labels", {}):
+            L["footer"] = ("Sources checked {check}. Refer to the original records when citing."
+                           if lang == "en" else "资料核查日期为 {check}。引用时请核对原始记录。")
 
     def narrative(name):
         p = os.path.join(d, "narrative", name + ".html")

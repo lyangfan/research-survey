@@ -12,7 +12,7 @@
 python survey.py build examples/agent-science-mini --strict --offline --no-map
 ```
 
-打开 `examples/agent-science-mini/out/survey.html`。点开一条发现的证据，查看原文定位和发表状态。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
+打开 `examples/agent-science-mini/out/survey.html`。先读加粗判断和图表，点“查看证据”核对原文定位、反证和限制。打印时自动展开。按 `/` 搜索，勾选论文对比方法与局限，或导出当前筛选结果。右上角可切换中英文界面、深浅色或打印。正文保留作者使用的语言。首次构建如需地图，去掉 `--offline --no-map` 或用 `--offline --world 世界地图.geojson` 指定本地文件。
 
 ## 检索和年份核对
 
@@ -146,7 +146,7 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 |---|---|
 | `meta.json` | `title`、`check_date`、`time_range`（可选，仅用户指定时间范围时填写）、`directions[{key,name,en,short,color,summary,challenges, repo_expected, no_repo_reason, resources}]`（湿实验等无代码方向设 `repo_expected: false`）、`phases`、`event_categories`、`map{resolution,merge}`、`extra_refs` |
 | `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（里程碑，在主方向的树枝上必显示）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
-| `analysis.json` | `claims`、`debates`、`gaps` 与对应的证据列表，选填 `flow`，使用 `works[].id` 引用每篇工作 |
+| `analysis.json` | `claims`、`debates`、`gaps` 与对应的证据列表，选填 `flow`，用 [`focus` 和 `chart`](references/data-schema.md#怎样选重点与画图)选出重点并展示可比数据，使用 `works[].id` 引用每篇工作 |
 | `teams.json` | `name`、`country`、`region`、`type`、`dirs[]`、`works`、`progress`(1–4)、`ach` |
 | `timeline.json` | `date`、`phase`、`cat`、`title`、`desc`、`url` |
 | `repos.json` | 手写 `repo`、`cat`、`dirs`（可选）、`what`、`arch`、`run`、`deps`、`lim`、`license_note`、`stable`；抓取 `stars`、`forks`、`license`、`last_commit`、`release`、`archived` |

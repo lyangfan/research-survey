@@ -337,6 +337,11 @@ def apply_review(analysis, form, state, private):
         ev.update(level="full_text", locator=f"PDF p. {page}", finding=finding, stance=stance)
         ev.pop("url", None)  # old abstract link would mislabel the new page locator
         item["summary"] = summary
+        # A new assessment can change the comparison even when another paper supplied the chart.
+        if "focus" in item:
+            item["focus"] = {"order": item["focus"]["order"]}
+            for source in item["evidence"]:
+                source.pop("chart", None)
         if edit.get("text"):
             item["text"] = edit["text"].strip()
     if not changed:

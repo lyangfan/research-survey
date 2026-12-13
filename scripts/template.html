@@ -404,8 +404,9 @@ document.getElementById('wdirs').innerHTML=`<span class="chip on" data-d="">${L.
 document.querySelectorAll('#wdirs .chip').forEach(ch=>ch.onclick=()=>filterDir(ch.dataset.d||null));
 if(W.some(w=>w.featured)){const o=document.createElement('option');o.value='f';o.textContent=L.featured_only;document.getElementById('wst').appendChild(o)}
 const yearPicker=document.getElementById('wyr');
-yearPicker.setAttribute('aria-label',tr('按首发年或引用年筛选','Filter by first public or citation year'));
-for(const [prefix,key,label] of [['','date',tr('首发','First public')],['cite:','citationYear',tr('引用','Citation')]]){
+const documentDates=DATA.documentDates;
+yearPicker.setAttribute('aria-label',documentDates?tr('按记录年或引用年筛选','Filter by record or citation year'):tr('按首发年或引用年筛选','Filter by first public or citation year'));
+for(const [prefix,key,label] of [['','date',documentDates?tr('记录','Record'):tr('首发','First public')],['cite:','citationYear',tr('引用','Citation')]]){
  const counts=new Map();
  for(const w of W){
   const y=String(w[key]||'').slice(0,4);
