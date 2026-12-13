@@ -22,6 +22,8 @@ python survey.py build examples/agent-science-mini --strict --offline --no-map
 
 ## 检索和年份核对
 
+排名只影响阅读顺序。前后向引文追踪默认继续翻页，保留只关联一篇种子论文的记录。合并后用 `reconcile` 检查全部已知标识的题名覆盖与检索截断。未解决的缺口会阻止相应方向被判为饱和。详见[截断核查](references/review.md#截断核查)。
+
 中文主题可补充英文排序词。寻找指定论文时，可追加标题、数字变体和文献类型查询。HTML 的文献表可按首发、期刊卷期和引用年份分别筛选，分析时会列出跨年记录。详见[工作流](references/workflow.md)和[多领域测试方法与结果](benchmarks/README.md)。
 
 ## 让用户补充关键原文

@@ -11,7 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from common import aliases, norm_doi, read_records
-from citation_index import coverage as citation_coverage
+from retrieval import inspect_retrieval, write_limits
 from discovery import target_queries, validate_boolean
 from publications import web_url, work_id
 
@@ -101,17 +101,37 @@ def reconcile(root, works, repos):
                 validate_boolean(q.get("source"), q.get("query", ""))
     candidate_file = root/"candidates.jsonl"
     candidates = read_records(candidate_file) if candidate_file.exists() else []
-    if index.is_file():
-        report = citation_coverage(load(index, {}), candidates)
+    limits, report = inspect_retrieval(root, plan, review, candidates)
+    result["retrieval"] = limits
+    if report is not None:
         result["citation_index"] = report
-        n = len(report["missing"])
+        n = report["indexed"] - report["total_with_title"]
         if n:
-            warn(f"{n}/{report['shared']} multi-seed citation IDs lack candidate titles. See out/citation-gaps.json")
-            note = review.get("citation_limit")
-            if active and not label(note):
-                issue("Recover the remaining shared titles or explain the citation gap in review.citation_limit")
-            elif label(note):
-                result["followup"] = " ".join(filter(None,[result["followup"], note]))
+            warn(f"{n}/{report['indexed']} citation IDs lack candidate titles. See out/citation-gaps.json")
+    if limits["blocked"]:
+        result["active"] = active = True
+        scope = ", ".join(limits["blocked"])
+        warn(f"Unresolved retrieval limits ({scope}). See out/retrieval-limits.json")
+        notes = []
+        for gap in limits["records"]:
+            if gap["remaining"] == 0:
+                continue
+            if gap["stage"] == "merge":
+                issue(f"{gap['pool']}: missing raw titles in candidates. Re-run merge and review deduplication")
+                continue
+            note = gap.get("recovery")
+            if not label(note):
+                field = "citation_limit" if gap["source"] == "forward-index" else "retrieval_limit"
+                problem = f"Recover missing records or explain the reason and outcome in review.{field}"
+                if problem not in result["issues"]:
+                    issue(problem)
+            elif note not in notes:
+                notes.append(note)
+        if meta.get("lang", "zh").startswith("zh"):
+            warning = ("所有方向" if "*" in limits["blocked"] else scope) + "仍有检索缺口，无法确认已检索饱和。"
+        else:
+            warning = "Retrieval gaps prevent a saturation claim for " + ("all directions" if "*" in limits["blocked"] else scope) + "."
+        result["followup"] = " ".join(filter(None, [result["followup"], warning, *notes]))
     known = {k for w in works + candidates for k in aliases(w)}
     abstracts = {}
     for row in candidates:
@@ -223,11 +243,12 @@ def write_report(root, result):
     out = Path(root)/"out"
     out.mkdir(exist_ok=True)
     (out/"reconciliation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    write_limits(Path(root), result["retrieval"])
     if "citation_index" in result:
         report = result["citation_index"]
         (out/"citation-gaps.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
-        print(f"[citations] {report['with_title']}/{report['shared']} shared IDs have candidate titles. "
-              f"{len(report['missing'])} missing. See out/citation-gaps.json")
+        print(f"[citations] {report['total_with_title']}/{report['indexed']} IDs have candidate titles "
+              f"({report['with_title']}/{report['shared']} multi-seed). See out/citation-gaps.json")
     with (out/"resource-ledger.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["work", "name", "status", "note", "role", "url", "in_repository_table", "reason"])

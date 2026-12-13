@@ -70,6 +70,7 @@ import time
 import urllib.error
 import urllib.parse
 
+from citation_index import has_title
 from common import (PREPRINT_SERVER_RE, clean_title, dedup_key, get_json, is_preprint_doi, is_rxiv_doi, norm_arxiv,
                     norm_doi, norm_title, preprint_server, read_records, surname_key, write_jsonl, log, today)
 from work_names import truncate_words
@@ -252,7 +253,7 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
     for f in files:
         flabel = file_label(f, fv_rules)
         for r in read_records(f):
-            if r.get("status") == "not_found" or not r.get("title"):
+            if not has_title(r):
                 continue
             r["doi"] = norm_doi(r.get("doi"))
             if not r.get("doi") and "doi.org/" in str(r.get("url", "")):

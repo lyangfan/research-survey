@@ -8,6 +8,7 @@ import sys
 
 from common import aliases, read_records, dedup_key
 from publications import work_id
+from retrieval import inspect_retrieval, write_limits
 
 
 def audit(root, plan, resolve, screened):
@@ -15,8 +16,11 @@ def audit(root, plan, resolve, screened):
     probes = []
     targets = {t["name"]: t for t in plan.get("targets", [])}
     works = {work_id(w): aliases(w) for w in read_records(root/"works.json")}
-    decisions = (json.loads((root/"review.json").read_text(encoding="utf-8")).get("targets", {})
-                 if (root/"review.json").is_file() else {})
+    review = json.loads((root/"review.json").read_text(encoding="utf-8")) if (root/"review.json").is_file() else {}
+    decisions = review.get("targets", {})
+    candidates = read_records(root/"candidates.jsonl") if (root/"candidates.jsonl").is_file() else []
+    limits, _ = inspect_retrieval(root, plan, review, candidates, resolve)
+    write_limits(root, limits)
     for q in plan["queries"]:
         path, state = resolve(q)
         meta = json.loads(state.read_text(encoding="utf-8"))
@@ -66,7 +70,10 @@ def audit(root, plan, resolve, screened):
             args += ["--pool", strategy+"="+",".join(files)]
         report("recall", args)
     if (root/screened).is_file():
-        args = ["--relevant", str(root/screened)]
+        args = ["--relevant", str(root/screened), "--limits", str(dest/"retrieval-limits.json")]
+        flow = screening_flow(root, screened, [])
+        if not flow or flow["pending"] or flow["unexplained"]:
+            args.append("--pending")
         for label, files in rounds.items():
             args += ["--round", label+"="+",".join(files)]
         report("saturation", args)

@@ -53,14 +53,14 @@
 | Europe PMC | `TITLE:` `ABSTRACT:` `AUTH:` `AFF:`、`SRC:PPR`（预印本）/`SRC:MED`、短语双引号；（仅用户指定时间范围时）`FIRST_PDATE:[2024-01-01 TO 2026-10-01]` | `(FarmGTEx OR PigGTEx) AND SRC:PPR` |
 | Crossref | `query.bibliographic=` 适合按标题核对，不适合主题检索 | — |
 
-4. **迭代**。浏览首轮按引用数和相关性排序的前 50–100 条，把新术语加入同义词表并复查，用 `recall_check.py saturation` 按方向判断新增是否减少。随资料包保留记录检索式、日期和命中数的 `search_log.tsv`。正文只概括影响覆盖的因素。
+4. **迭代**。按相关性安排首轮阅读，分批完成全部题名初筛。将新术语加入同义词表并复查，用 `survey.py audit DATA` 核对各方向的新增与缺口。随资料包保留记录检索式、日期和命中数的 `search_log.tsv`。正文只概括影响覆盖的因素。
 5. **总称不够用**：领域总称（“post-GWAS”“AI for science”）只能找到综述和自称属于该领域的新论文。每个方向一定要再按**具名方法/工具/数据集**检索（§1b）。
 
 ---
 
 ## 1b. 多策略检索流程（必做，不能只靠关键词检索）
 
-**为什么**：关键词检索按相关性只取回前几百条，而经典方法论文的标题和摘要很少使用领域的总称：精细定位论文写 “Bayesian variable selection”，不写 “post-GWAS”；共定位论文写 “colocalisation”，不写 “functional follow-up”。结果是**里程碑工作恰恰最容易漏掉**。所以本技能把检索拆成 6 个必做环节，每个环节的产出都带 `found_via`，最后用必收清单量化召回率并写进报告。
+**为什么**：关键词检索可能被来源上限截断，经典方法论文的标题和摘要也很少使用领域的总称。例如，精细定位论文写 “Bayesian variable selection”，不写 “post-GWAS”；共定位论文写 “colocalisation”，不写 “functional follow-up”。结果是**里程碑工作恰恰最容易漏掉**。所以本技能把检索拆成 6 个必做环节，每个环节的产出都带 `found_via`，最后用必收清单量化召回率并写进报告。
 
 | 环节 | 做什么 | 工具 | `found_via` |
 |---|---|---|---|
@@ -79,9 +79,9 @@
    python scripts/recall_check.py verify must_include.tsv --out must_verified.tsv --jsonl cand_must.jsonl
    ```
    逐条查 Crossref（404 时查 Europe PMC）：`ok` / `resolved_by_title`（只有标题的解析出 DOI）/ `title_mismatch`（DOI 指向了别的论文）/ `doi_not_found` / `not_found`。后三种必须改正或删除：**记忆中的 DOI 常常是错的**（post-GWAS 的 148 条里有 4 条 DOI 错误），未核实的条目不能进入 works.json。核实通过的记录写进 `cand_must.jsonl`（`found_via: ["must"]`），之后参与合并。
-3. **具名检索**。按[具名对象和版本核查](review.md)为每个实体及别名分别检索，例如 `TITLE_ABS:"LD score regression"`（Europe PMC）、`SuSiE[tiab] AND fine-mapping[tiab]`（PubMed）、`coloc Bayesian colocalization`（S2/OpenAlex/Crossref 回退）、`"GTEx Consortium"[cn]`。每条用 `--sort "CITED desc"` 或相关性排序取前 20–50 条即可；输出命名 `name_<dir>_<n>.jsonl`。
+3. **具名检索**。按[具名对象和版本核查](review.md)为每个实体及别名分别检索，例如 `TITLE_ABS:"LD score regression"`（Europe PMC）、`SuSiE[tiab] AND fine-mapping[tiab]`（PubMed）、`coloc Bayesian colocalization`（S2/OpenAlex/Crossref 回退）、`"GTEx Consortium"[cn]`。按相关性或日期安排阅读，保留全部可取得的题名。输出命名 `name_<dir>_<n>.jsonl`。
 4. **关键词检索**：照 §1 和 §2 做，输出 `pm_*.jsonl`、`ep_*.jsonl` 等。
-5. **滚雪球**（§3）：后向以 3–10 篇权威综述 + 各方向里程碑为种子；前向以各方向的奠基方法为种子（`--min-seeds 2` 降噪）。
+5. **滚雪球**（§3）：后向以 3–10 篇权威综述 + 各方向里程碑为种子；前向以各方向的奠基方法为种子。单种子与多种子记录都需保留并初筛。
 6. **门户/文档/仓库挖掘**：
    ```bash
    python scripts/snowball.py page-ids https://<consortium>/publications https://<tool-docs>/citation --out sb_page.jsonl
@@ -102,7 +102,7 @@
        --round 'r2-names@PLEIO;MR=name_pleio_*.jsonl,name_mr_*.jsonl' --round r3-refs='sb_refs*.jsonl' \
        --relevant screening.csv
    ```
-   `@DIR` 标出该轮针对的方向（不标 = 针对全部）。一个方向**饱和** = 至少 2 轮针对它、已找到 ≥5 篇相关工作、且最近连续两轮各自新增相关工作比例均 <5%。缺失、重复或失败的轮次会中断连续计数。未饱和的方向继续做名称检索或以最新相关工作为种子滚雪球。时间不够可以停，但要在报告里写明哪些方向未饱和。
+   `@DIR` 标出该轮针对的方向（不标 = 针对全部）。判定一个方向饱和须完成题名初筛、没有未解决的截断、已找到 ≥5 篇相关工作，且最近连续两个有效轮次各自新增相关工作比例均 <5%。独立使用底层脚本时传入同一批次的 `--limits DATA/out/retrieval-limits.json`。缺失、重复或失败的轮次会中断连续计数。未饱和的方向继续做名称检索或以最新相关工作为种子滚雪球。时间不够可以停，但要在报告里写明哪些方向未饱和。
 10. **来源构成**。成稿后运行 `python scripts/recall_check.py coverage <data_dir> --kw-pool 'pm_*.jsonl,ep_*.jsonl'`，将各方向的作品数、各策略贡献数和仅靠关键词能找到的比例保留在随附的覆盖表。
 
 ### 实例：post-GWAS（2026-10 测试运行）
@@ -223,14 +223,14 @@
 python scripts/snowball.py refs 10.1038/s41576-018-0016-z 10.1016/j.ajhg.2018.04.002 --out sb_refs.jsonl
 python scripts/snowball.py refs @must_verified.tsv --via all --out sb_refs_all.jsonl   # 合并所有来源，召回最高
 # 前向：谁引用了种子（找新工作）：Europe PMC（免 key）→ S2 → OpenAlex
-python scripts/snowball.py cites 10.1111/rssb.12388 10.1371/journal.pgen.1004383 --max 300 --min-seeds 2 --out sb_cites.jsonl
+python scripts/snowball.py cites 10.1111/rssb.12388 10.1371/journal.pgen.1004383 --out sb_cites.jsonl
 ```
 1. **种子**：3–10 篇权威综述（后向最有效）+ 每个方向 1–2 篇奠基方法（前向）。种子可以写在文件里（`@seeds.txt`，一行一个；带 `doi` 列的 TSV/CSV，如必收清单，也可以）。支持 DOI、`PMID:…`、PMCID、`arXiv:…`。
-2. 输出是标准候选 JSONL（只有 PMID/DOI 的记录会批量用 Europe PMC/Crossref 补全元数据，`--no-enrich` 跳过），另有 `found_via`、`seeds`（由哪些种子带出）、`seed_count`。按 `seed_count`（被多个种子共同引用 = 强信号）再按被引数排序；前向结果很杂时用 `--min-seeds 2`。
+2. 输出是标准候选 JSONL（只有 PMID/DOI 的记录会批量用 Europe PMC/Crossref 补全元数据，`--no-enrich` 跳过），另有 `found_via`、`seeds`（由哪些种子带出）、`seed_count`。按 `seed_count` 和被引数安排阅读先后。旧的 `--min-seeds` 仅添加优先级标记，保留全部记录。只有 ID 的条目先补题名。
 3. 每个种子 × 方向 × 来源都写进检索日志（source `snowball-refs:europepmc` 等）。
 4. **免 key 优先**：Europe PMC 的 references/citations 接口只覆盖有 PMID 的条目；Crossref 的参考文献取决于出版社是否登记（部分出版社不登记）；S2 建议设 `S2_API_KEY`；OpenAlex 需要 `OPENALEX_API_KEY`。`--via all` 把能用的来源都跑一遍取并集；`--via crossref,s2` 自定回退顺序。`search_s2.py refs|cites` 仍可用于 S2 专用场景。
-5. Europe PMC 的被引列表不按被引数排序（偏新），`--max` 截断时前向结果偏向近期工作——正好用来找新进展；找经典工作靠后向。
-6. 合并后照常筛选。每轮新增相关条目 <5% 时停止（`recall_check.py saturation`，见 §1b）。
+5. 引文追踪默认按所选来源翻页。如因配额指定了 `--max`，按[截断核查](review.md#截断核查)登记各来源和种子的命中数、取回数、原因与补查结果。
+6. 合并后逐条初筛。以 `survey.py audit DATA` 核查连续轮次与缺口。未解决的截断阻止相应方向标为饱和。
 
 ## 4. 合并、去重与筛选（Dedup & screening）
 

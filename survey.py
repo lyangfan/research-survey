@@ -20,14 +20,14 @@ sys.path.insert(0, str(SCRIPTS))
 from common import aliases, dedup_key, norm_doi, read_records, today, write_jsonl
 from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
-from discovery import concept_queries, followup, link_edges, target_queries, validate_boolean
+from discovery import followup, link_edges, planned_queries, validate_boolean
+from retrieval import MODES, paths, provider_gaps
 from comparisons import comparison_queries, related_names
 from reconcile import reconcile, write_report
 from merge_dedup import merge
 from publications import work_id
 from recall_check import Index, read_must
 
-MODES = {"quick": 50, "standard": 200, "deep": 500, "methods": 250, "discovery": 300, "update": 200}
 SOURCES = ("pubmed", "europepmc", "s2", "arxiv", "openalex", "crossref")
 
 
@@ -85,7 +85,12 @@ def query_args(q, mode):
         seeds = q["seeds"]
         if not isinstance(seeds, list) or not seeds or any(not isinstance(s, str) or s.startswith(("-", "@")) for s in seeds):
             raise ValueError("use an explicit list of seed IDs, repositories or URLs")
-        return ["snowball", src, *seeds, "--max", str(n), "--min-seeds", str(q.get("min_seeds", 1))]
+        args = ["snowball", src, *seeds]
+        if "max" in q:
+            args += ["--max", str(n)]
+        if "min_seeds" in q:
+            args += ["--min-seeds", str(q["min_seeds"])]
+        return args
     if src not in SOURCES or not term or term.startswith("-"):
         raise ValueError(f"invalid source/query: {src}")
     if not q.get("field"):
@@ -137,12 +142,6 @@ def invoke(p, name, *args, env=None, check=True):
                           env=env, check=check).returncode
 
 
-def paths(p, q, mode):
-    key = digest(json.dumps([q, mode], sort_keys=True).encode())[:20]
-    file = p/".survey"/"queries"/(key+".jsonl")
-    return file, Path(str(file)+".state.json")
-
-
 def search(p, plan, refresh=False):
     """Only overlap independent providers. Run graph harvesting separately."""
     groups = defaultdict(list)
@@ -177,14 +176,16 @@ def _batch(p, plan, refresh, limit_signal):
         file, state = paths(p, q, plan["mode"])
         file.parent.mkdir(parents=True, exist_ok=True)
         old = read(state, {})
-        if not refresh and old.get("format") == 2 and old.get("status") in ("success", "empty") and file.exists() and (
+        # Old graph caches may have silently dropped single-seed and ID-only records.
+        cache_format = 3 if q["source"] in ("cites", "refs", "repo-cites", "page-ids") else 2
+        if not refresh and old.get("format") == cache_format and old.get("status") in ("success", "empty") and file.exists() and (
                 q["source"] != "local" or digest((p/q["file"]).read_bytes()) == old.get("input_hash")
                 ) and digest(file.read_bytes()) == old.get("hash"):
             print("resume", file.name)
             continue
         if limit_signal.exists():
             if not refresh or old.get("status") not in ("success","empty"):
-                save(state, dict(query=q, format=2, status="deferred", error="HTTP 429 earlier in batch",
+                save(state, dict(query=q, format=cache_format, status="deferred", error="HTTP 429 earlier in batch",
                                  generation=old.get("generation", 0)))
             print(file.name, "deferred after HTTP 429 on", q["source"])
             problems += 1
@@ -195,7 +196,7 @@ def _batch(p, plan, refresh, limit_signal):
                    SURVEY_LOOKUP_LOG=str(p/"verify_lookups.tsv"))
         if q["source"] in SOURCES:
             env["SURVEY_LIMIT_SIGNAL"] = str(limit_signal)
-        info = dict(query=q, format=2, status="running", generation=generation,
+        info = dict(query=q, mode=plan["mode"], format=cache_format, status="running", generation=generation,
                     started=dt.datetime.now().astimezone().isoformat())
         save(state, info)
         tmp = file.with_suffix(".part")
@@ -211,7 +212,11 @@ def _batch(p, plan, refresh, limit_signal):
                 code = 0
             else:
                 args = query_args(q, plan["mode"])
+                counts = limit_signal.parent/(file.stem+".counts")
+                counts.write_text("", encoding="utf-8")
+                env["SURVEY_QUERY_COUNTS"] = str(counts)
                 code = invoke(p, *args, "--out", tmp, env=env, check=False)
+                info["counts"] = read_records(counts)
                 rows = read_records(tmp) if tmp.exists() else []
                 if code == 0 and not tmp.is_file():
                     code = 1
@@ -238,6 +243,8 @@ def _batch(p, plan, refresh, limit_signal):
         info["requests_cached"] = len(list(pages.glob("*.page")))
         save(state, info)
         print(file.name, info["status"], info.get("count", ""), info.get("error", ""))
+        if info["status"] in ("success", "empty") and provider_gaps(q, plan["mode"], info):
+            print(file.name, "incomplete coverage. Review retrieval-limits.json after merge and reconcile.")
         problems += info["status"] in ("failed", "partial")
     if problems:
         print("Incomplete queries. Retry search, or explicitly merge --allow-partial for exploration.")
@@ -447,6 +454,7 @@ def comparisons(p, args):
                 raise ValueError("Changed or missing comparison pool: "+str(path))
             records = read_records(path)
         evidence.append(dict(query=q, status=status, retrieved=len(records),
+                             limits=provider_gaps(q, plan["mode"], info),
                              leads=related_names(q,records,known), pool=path.name))
     save(root/"leads.json", evidence)
     print(f"{len(queries)} comparisons, {sum(len(r['leads']) for r in evidence)} records with list matches. "
@@ -526,13 +534,7 @@ def main():
     plan.setdefault("mode", "standard")
     plan.setdefault("queries", [])
     authored_queries = list(plan["queries"])
-    if plan.get("concepts"):
-        for q in concept_queries(plan["concepts"], plan.get("sources", ["pubmed", "europepmc"])):
-            if q not in plan["queries"]:
-                plan["queries"].append(q)
-    for q in target_queries(plan):
-        if q not in plan["queries"]:
-            plan["queries"].append(q)
+    plan["queries"] = planned_queries(plan)
     if cmd == "audit":
         pools(p, plan)
         audit(p, plan, lambda q: paths(p, q, plan["mode"]), args.screened)

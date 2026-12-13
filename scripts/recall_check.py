@@ -337,27 +337,51 @@ def saturated(history, minimum=5, threshold=0.05):
 
 
 def cmd_saturation(a):
+    limits = {}
+    if getattr(a, "limits", None):
+        with open(a.limits, encoding="utf-8") as f:
+            limits = json.load(f)
+    blocked = set(limits.get("blocked", []))
+    partial = set(limits.get("partial_pools", []))
+    if getattr(a, "pending", False):
+        blocked.add("*")
     rounds = []
     for label, files in labeled(a.round):
         name, _, scope = label.partition("@")
-        rounds.append((name, set(x for x in re.split(r"[;,]", scope) if x), files))
+        directions = set(x for x in re.split(r"[;,]", scope) if x)
+        states = []
+        for path in files:
+            state_path = Path(path + ".state.json")
+            if not state_path.is_file():
+                states.append("legacy")
+                continue
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            states.append(state.get("status"))
+            if not limits and state.get("query"):
+                from retrieval import provider_gaps
+                q = state["query"]
+                if provider_gaps(q, state.get("mode", "standard"), state):
+                    partial.add(os.path.basename(path))
+                    blocked.update(directions or {q.get("direction") or "*"})
+        rounds.append((name, directions, files, states))
     rel = relevant_set(a.relevant) if a.relevant else []
     seen, rel_found = set(), set()
     dirs = sorted({r["dir"] for r in rel})
+    hist = collections.defaultdict(list)  # dir -> [(round, new, cumulative)] for rounds targeting it
+    if blocked:
+        print("NOT saturated — unresolved retrieval gaps or pending screening: " +
+              ("all directions" if "*" in blocked else ", ".join(sorted(blocked))))
+
+    def eligible(d):
+        return "*" not in blocked and d not in blocked and saturated(hist[d], a.min_works, a.threshold)
+
     print("\n| round | records | new records | " + ("new relevant | cumulative relevant | " if rel else "")
           + " | ".join(dirs) + (" |" if dirs else "|"))
     print("|---|---|---|" + ("---|---|" if rel else "") + "---|" * len(dirs))
-    hist = collections.defaultdict(list)  # dir -> [(round, new, cumulative)] for rounds targeting it
     used_files = set()
-    for name, scope, files in rounds:
+    for name, scope, files, states in rounds:
         paths = {os.path.realpath(path) for path in files}
-        states = []
-        for path in files:
-            if os.path.exists(path + ".state.json"):
-                with open(path + ".state.json", encoding="utf-8") as handle:
-                    states.append(json.load(handle).get("status"))
-            else:
-                states.append("legacy")
+        truncated = any(os.path.basename(path) in partial for path in files)
         recs = load_pool(files)
         if (not files or paths & used_files or any(s not in ("success", "empty", "legacy") for s in states)
                 or (not recs and set(states) != {"empty"})):
@@ -387,17 +411,21 @@ def cmd_saturation(a):
             nd = sum(1 for i in new_rel if rel[i]["dir"] == d)
             cd = sum(1 for i in rel_found if rel[i]["dir"] == d)
             # Recovering previously skipped metadata is not a fresh low-yield search.
-            if name == "citation-recovery":
+            if name in ("citation-recovery", "retrieval-recovery"):
                 if nd:
                     hist[d].clear()
-                    log(f"[saturation] {d}: {nd} newly matched via citation recovery. Restart low-yield checks.")
+                    log(f"[saturation] {d}: {nd} newly matched via recovery. Restart low-yield checks.")
                 per.append(f"· +{nd}" if nd else "·")
                 continue
             if scope and d not in scope:
                 per.append(f"· +{nd}" if nd else "·")
                 continue
+            if truncated:
+                hist[d].clear()
+                per.append(f"+{nd} (incomplete)")
+                continue
             hist[d].append((name, nd, cd))
-            flag = " ✓sat" if saturated(hist[d], a.min_works, a.threshold) else ""
+            flag = " ✓sat" if eligible(d) else ""
             per.append(f"+{nd} ({cd}/{tot_d}){flag}")
         print(f"| {name}{' @' + ','.join(sorted(scope)) if scope else ''} | {len(keys)} | {len(new)} | "
               + (f"{len(new_rel)} | {len(rel_found)}/{len(rel)} | " if rel else "") + " | ".join(per) + (" |" if per else "|"))
@@ -405,9 +433,9 @@ def cmd_saturation(a):
                   new_relevant=len(new_rel) if rel else "",
                   cumulative_relevant=f"{len(rel_found)}/{len(rel)}" if rel else "", kind="saturation")
     if rel:
-        if any(name == "citation-recovery" for name, _, _ in rounds):
-            print("\nCitation recovery is not a new low-yield search. Newly matched directions restart their round count.")
-        sat = [d for d in dirs if saturated(hist[d], a.min_works, a.threshold)]
+        if any(name in ("citation-recovery", "retrieval-recovery") for name, _, _, _ in rounds):
+            print("\nRecovery batches do not count as low-yield searches. Newly matched directions restart their round count.")
+        sat = [d for d in dirs if eligible(d)]
         print(f"\nsaturated (two consecutive low-yield rounds, >= {a.min_works} relevant works found, and each "
               f"round added < {a.threshold:.0%} of them): {', '.join(sat) or 'none'}")
         rest = [d for d in dirs if d not in sat]
@@ -477,6 +505,8 @@ if __name__ == "__main__":
     r.add_argument("--pool", action="append", required=True, help="LABEL=FILES (comma list, globs ok); repeat in order")
     r.add_argument("--out", help="per-work TSV")
     s = sub.add_parser("saturation", help="new (relevant) records per round, per direction")
+    s.add_argument("--limits", help="retrieval-limits.json from the same pool")
+    s.add_argument("--pending", action="store_true", help="incomplete screening blocks saturation")
     s.add_argument("--round", action="append", required=True, help="LABEL[@DIR;DIR]=FILES; repeat in order")
     s.add_argument("--relevant", help="screening CSV (include=1), works.json or a must list")
     s.add_argument("--threshold", type=float, default=0.05)

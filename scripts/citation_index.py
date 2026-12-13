@@ -14,6 +14,24 @@ def identifier(raw):
     raise ValueError(f"invalid citation identifier: {raw!r}")
 
 
+def has_title(row):
+    title = (row.get("title") or "").strip()
+    return (bool(title) and row.get("status") != "not_found"
+            and not (title.startswith("arXiv:") and "(title not fetched" in title))
+
+
+def recovery_queries(keys, strategy="snowball:cites"):
+    """50 is a transport batch size. Keep every batch, including the tail."""
+    pmids = [key.split(":", 1)[1] for key in keys if key.startswith("pmid:")]
+    queries = []
+    for i in range(0, len(pmids), 50):
+        batch = pmids[i:i+50]
+        queries.append(dict(source="pubmed", strategy=strategy, round="citation-recovery",
+                            query=" OR ".join(pid+"[pmid]" for pid in batch), max=len(batch),
+                            metadata_only=True))
+    return queries
+
+
 def coverage(index, candidates):
     """Count distinct seeds, not duplicate links. An ID alone is not a retrieved title."""
     if not isinstance(index, dict):
@@ -23,18 +41,13 @@ def coverage(index, candidates):
         if not isinstance(sources, list) or not sources:
             raise ValueError("expected a nonempty list of cited seeds")
         links[identifier(key)].update(identifier(x) for x in sources)
-    known = {key for row in candidates if (row.get("title") or "").strip()
-             for key in aliases(row)}
+    known = {key for row in candidates if has_title(row) for key in aliases(row)}
     shared = {k: v for k, v in links.items() if len(v) > 1}
     missing = {k: sorted(v) for k, v in shared.items() if k not in known}
-    # Return a proposed plan only. Never fetch, change the main pool or infer eligibility here.
-    pmids = [key.split(":", 1)[1] for key in sorted(missing) if key.startswith("pmid:")]
-    queries = []
-    for i in range(0, len(pmids), 50):
-        batch = pmids[i:i+50]
-        queries.append(dict(source="pubmed", strategy="snowball:cites", round="citation-recovery",
-                            query=" OR ".join(pid+"[pmid]" for pid in batch), max=len(batch),
-                            metadata_only=True))
+    single = {k: sorted(v) for k, v in links.items() if len(v) == 1 and k not in known}
+    # Keep the original shared-only fields comparable to earlier audits.
+    # Order by priority, but recover every identifier, including single-seed hits.
     return dict(indexed=len(links), shared=len(shared), with_title=len(shared)-len(missing),
-                missing=missing, single_seed_unmatched=len(links.keys()-shared.keys()-known),
-                queries=queries)
+                missing=missing, single_seed_unmatched=len(single), single_seed_missing=single,
+                total_with_title=len(links)-len(missing)-len(single),
+                queries=recovery_queries(sorted(missing)) + recovery_queries(sorted(single)))

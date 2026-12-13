@@ -18,6 +18,10 @@ description: Use for an evidence-linked literature or field survey (调研、综
 
 先读[覆盖核查与方向导读](references/review.md)。详细语法、数据源限制与独立脚本见[检索手册](references/literature-search.md)。
 
+**排名只决定阅读顺序。** 所有领域、模式、独立执行者和临时脚本均须保留可取得的完整标识清单，分批取齐题名，去重后逐条初筛。禁止按前 N 名、引用量、种子数、年份新旧或模型评分直接舍弃候选。题名存疑时保留到摘要复筛。按证据需求安排全文阅读，正文可精选代表作，完整候选及去向另附。
+
+**任何阶段的截断都要追查。** 记录来源、方向、截断前后数量、原因、补查结果和剩余缺口，未知总数写未知。检查 `out/retrieval-limits.json`，按[截断核查](references/review.md#截断核查)补取、合并、复筛并复核。未解决时该方向不得判为饱和，方向不明时全部保留为未确认。披露限制后可交付有边界的报告。
+
 1. 先拆初步方向，列出具名方法、工具、数据集、联盟和里程碑。在正式检索前写 `must_include.tsv`，用 `python survey.py verify DATA` 核对。不确定的 DOI 留空，先用题名解析。保留核验失败记录，纠正后再用。独立留出集不得用于查询设计、种子选择或补录。
 2. 编辑 `plan.json`。为每个方向添加 `targets` 具名对象及别称，各自独立查题名和摘要。不同 AND、OR 组合显式加括号。把主题拆成概念块，加入同义词、缩写、上下位词和相关语言术语。生命科学优先 PubMed、Europe PMC、预印本服务器与联盟门户，计算机方向结合 arXiv、Semantic Scholar、DBLP 和 OpenReview，其他方向结合 OpenAlex、Crossref 与学科库。需要人工检索的库用合规方式，Zotero 等可导入 CSL JSON 或 RIS。遵守限速，禁止绕过访问控制。
 3. 各方向分别做关键词、名称检索。中文选题配英文 `ranking_terms`，已知论文漏检时补做标题和数字变体检索。参见[检索与排序选项](references/workflow.md)。从最新综述、评论、门户补找可能改题的正式版、其他语言名称和独立验证，再以综述和代表作为种子双向追踪引文，核对门户 Publications、工具文档引用页、仓库 CITATION 和 README。补查关键作者与团队。标明策略、轮次和目标方向，区分检索命中、必收清单和人工补充。无适用来源时说明原因。使用底层脚本时先设 `SURVEY_QUERY_LOG`，单条核验记入 `SURVEY_LOOKUP_LOG`。
@@ -27,7 +31,7 @@ description: Use for an evidence-linked literature or field survey (调研、综
 
 ## 3. 从原文建立证据
 
-**先核对后引有没有在取题录前被截断。** 如果先拿到施引文献标识再分批取题名，保存完整的 `forward-index.json`，按[后引覆盖检查](references/review.md#后引覆盖检查)比对共同引用多篇种子的文献与候选池。补查后按实际发表日期核对近期研究，保留未覆盖的来源与单一种子抽样限制。严禁用标识符大小代替发表日期。
+先拿到后引 ID 时保存完整的 `forward-index.json`，按[后引覆盖检查](references/review.md#后引覆盖检查)逐一核对**所有**题名，包括只关联一篇种子论文的记录。按实际发表日期核对近期研究，严禁用标识符大小代替发表日期。
 
 按[数据格式](references/data-schema.md)将核实后的草稿整理为 `works.json`。必要时迭代筛选与阅读。
 

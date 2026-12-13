@@ -445,6 +445,12 @@ def log_query(path, source, query, hits=None, retrieved=None, out=None, **extra)
     output file, extra key=value pairs (filters etc.).
     Single-record verification lookups (DOI / ID / title checks) must NOT go here: use
     log_lookup(), which writes a separate file so the search log only lists real searches."""
+    # Keep provider totals with this exact attempt, even when providers run in parallel.
+    counts = os.environ.get("SURVEY_QUERY_COUNTS")
+    if counts:
+        with open(counts, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(source=source, query=query, hits=hits, retrieved=retrieved,
+                                    incomplete=bool(extra.get("incomplete")))) + "\n")
     path = path or os.environ.get("SURVEY_QUERY_LOG")
     if not path:
         return

@@ -26,13 +26,14 @@ Output: standard candidate JSONL (same fields as the search scripts) plus
   found_via   ["snowball:refs"] / ["snowball:cites"] / ["repo-cite:<owner/repo>"] / ["page:<host>"]
   seeds       the seed IDs that led to the record;  seed_count = len(seeds)
 Records are ranked by seed_count (co-citation by several seeds = strong signal), then citations.
---min-seeds 2 keeps only works linked to >= 2 seeds (useful for noisy forward snowballing).
+Rank by seed count for reading priority. Never discard a hit based on rank or seed count.
+Follow citation pages by default. An explicit --max is a retrieval budget per seed and source.
 Every seed x direction x source is appended to the search log ($SURVEY_QUERY_LOG / --log) as
 source "snowball-refs:<via>" etc., so the method section can report what was done.
 
 Examples
   python snowball.py refs 10.1038/s41576-018-0016-z 10.1038/s41588-018-0160-6 --out sb_refs.jsonl
-  python snowball.py cites @seeds.txt --max 300 --min-seeds 2 --out sb_cites.jsonl
+  python snowball.py cites @seeds.txt --out sb_cites.jsonl
   python snowball.py refs @must_include.tsv --via all --out sb_refs_all.jsonl
   python snowball.py repo-cites stephenslab/susieR chr1swallace/coloc --out sb_repo.jsonl
   python snowball.py repo-cites @data/repos.json --out sb_repo.jsonl
@@ -48,7 +49,7 @@ import time
 import urllib.error
 import urllib.parse
 
-from common import dedup_key
+from common import aliases, dedup_key
 from common import (DOI_RE, clean_title, get_json, http_get, log, log_query, norm_arxiv, norm_doi, today,
                     write_jsonl)
 
@@ -111,17 +112,27 @@ def epmc_id(seed):
     return (res[0]["source"], res[0]["id"]) if res else None
 
 
-def epmc_link(seed, kind, max_n):
+def epmc_link(seed, kind, max_n, counts):
     sid = epmc_id(seed)
     if not sid:
         return None
     key, item = ("referenceList", "reference") if kind == "refs" else ("citationList", "citation")
     ep = "references" if kind == "refs" else "citations"
-    rows, page = [], 1
+    rows, page, previous = [], 1, None
     while len(rows) < max_n:
-        d = get_json(f"{EPMC}/{sid[0]}/{sid[1]}/{ep}", params={"format": "json", "pageSize": 1000, "page": page},
-                     retries=3, backoff=4)
+        try:
+            d = get_json(f"{EPMC}/{sid[0]}/{sid[1]}/{ep}", params={"format": "json", "pageSize": 1000, "page": page},
+                         retries=3, backoff=4)
+        except NET_ERR:
+            if not rows:
+                raise
+            counts["incomplete"] = True
+            break
         got = (d.get(key) or {}).get(item) or []
+        if got and got == previous:
+            counts["incomplete"] = True
+            break
+        previous = got
         for x in got:
             rows.append(dict(source="europepmc-" + kind, title=clean_title(x.get("title") or x.get("unstructured") or ""),
                              authors=[a.strip() for a in (x.get("authorString") or "").rstrip(".").split(",") if a.strip()],
@@ -129,8 +140,12 @@ def epmc_link(seed, kind, max_n):
                              doi=norm_doi(x.get("doi")), pmid=x.get("id") if x.get("source") == "MED" else "",
                              epmc_src=x.get("source", ""), epmc_id=x.get("id", ""), citations=x.get("citedByCount"),
                              checked=today()))
-        hit = int(d.get("hitCount") or 0)
-        if not got or len(rows) >= hit:
+        hit = int(d["hitCount"]) if d.get("hitCount") is not None else None
+        counts["hits"] = hit
+        if not got or (hit is not None and len(rows) >= hit):
+            break
+        if hit is None:
+            counts["incomplete"] = True
             break
         page += 1
     return rows[:max_n]
@@ -163,7 +178,7 @@ def epmc_enrich(rows):
         f = full.get("pmid:" + str(r.get("pmid"))) if r.get("pmid") else None
         f = f or (full.get("doi:" + r["doi"]) if r.get("doi") else None)
         if f:
-            f = dict(f)
+            f = dict(r, **{k: v for k, v in f.items() if v or not r.get(k)})
             for k in ("found_via", "seeds"):
                 f[k] = r.get(k)
             out.append(f)
@@ -174,13 +189,14 @@ def epmc_enrich(rows):
 
 
 # ---------------------------------------------------------------- Crossref (backward only)
-def crossref_refs(seed, max_n):
+def crossref_refs(seed, kind, max_n, counts):
     k, v = seed_kind(seed)
     if k != "doi":
         return None
     from search_crossref import BASE as CR, _p as cr_p
     m = get_json(f"{CR}/works/{urllib.parse.quote(v)}", params=cr_p({}), retries=3, backoff=4)["message"]
     refs = m.get("reference") or []
+    counts["hits"] = max(len(refs), int(m.get("reference-count") or 0))
     if not refs:
         return None
     rows = []
@@ -193,20 +209,21 @@ def crossref_refs(seed, max_n):
 
 
 # ---------------------------------------------------------------- S2 / OpenAlex
-def s2_link(seed, kind, max_n):
+def s2_link(seed, kind, max_n, counts):
     import search_s2 as s2
     k, v = seed_kind(seed)
     pid = {"doi": "DOI:", "pmid": "PMID:", "arxiv": "ARXIV:", "pmcid": "PMCID:"}.get(k, "") + v
     s2.RETRY.update(retries=2, max_wait=30)
-    rows = s2.graph(pid, "references" if kind == "refs" else "citations", max_n)
-    if not rows and s2.DEGRADED:
+    errors = len(s2.DEGRADED)
+    rows = s2.graph(pid, "references" if kind == "refs" else "citations", max_n, counts)
+    if not rows and len(s2.DEGRADED) > errors:
         raise urllib.error.URLError(s2.DEGRADED[-1])
     for r in rows:
         r["_thin"] = False
     return rows
 
 
-def openalex_link(seed, kind, max_n):
+def openalex_link(seed, kind, max_n, counts):
     import search_openalex as oa
     k, v = seed_kind(seed)
     if k not in ("doi", "pmid"):
@@ -218,19 +235,28 @@ def openalex_link(seed, kind, max_n):
     wid = w["id"].rsplit("/", 1)[-1]
     rows = []
     if kind == "refs":
-        ids = [x.rsplit("/", 1)[-1] for x in w.get("referenced_works") or []][:max_n]
+        refs = w.get("referenced_works") or []
+        counts["hits"] = len(refs)
+        ids = [x.rsplit("/", 1)[-1] for x in refs[:max_n]]
         for i in range(0, len(ids), 50):
             d = oa._get(oa.BASE + "/works", oa._p({"filter": "openalex:" + "|".join(ids[i:i + 50]), "per_page": 50}))
             if d is None:
+                counts["incomplete"] = True
                 break
             rows += [oa.norm(x) for x in d.get("results", [])]
     else:
-        cursor = "*"
+        cursor, seen = "*", set()
         while cursor and len(rows) < max_n:
+            if cursor in seen:
+                counts["incomplete"] = True
+                break
+            seen.add(cursor)
             d = oa._get(oa.BASE + "/works", oa._p({"filter": f"cites:{wid}", "per_page": min(200, max_n - len(rows)), "cursor": cursor}))
             if d is None:
+                counts["incomplete"] = True
                 break
             rows += [oa.norm(x) for x in d.get("results", [])]
+            counts["hits"] = (d.get("meta") or {}).get("count")
             cursor = (d.get("meta") or {}).get("next_cursor") if d.get("results") else None
     for r in rows:
         r["_thin"] = False
@@ -240,11 +266,10 @@ def openalex_link(seed, kind, max_n):
 VIA = {"refs": ["europepmc", "crossref", "s2", "openalex"], "cites": ["europepmc", "s2", "openalex"]}
 
 
-def link_one(seed, kind, via, max_n):
-    fn = {"europepmc": lambda: epmc_link(seed, kind, max_n), "crossref": lambda: crossref_refs(seed, max_n),
-          "s2": lambda: s2_link(seed, kind, max_n), "openalex": lambda: openalex_link(seed, kind, max_n)}[via]
+def link_one(seed, kind, via, max_n, counts):
+    fn = {"europepmc": epmc_link, "crossref": crossref_refs, "s2": s2_link, "openalex": openalex_link}[via]
     try:
-        return fn(), ""
+        return fn(seed, kind, max_n, counts), ""
     except NET_ERR as e:
         return None, f"{type(e).__name__}: {str(e)[:120]}"
 
@@ -254,11 +279,18 @@ def snowball(seeds, kind, vias, mode, max_n, log_path, out):
     for s in seeds:
         got_any = False
         for via in vias:
-            rows, err = link_one(s, kind, via, max_n)
+            counts = {}
+            rows, err = link_one(s, kind, via, max_n, counts)
+            # Do not report an unusable, empty reference as a retrieved record.
+            if rows:
+                raw_count = len(rows)
+                rows = [r for r in rows if r.get("title") or aliases(r)]
+                if len(rows) < raw_count:
+                    counts["incomplete"] = True
             n = len(rows or [])
             log(f"[snowball] {kind} {s} via {via}: " + (f"{n} records" if rows is not None else f"n/a ({err or 'not indexed'})"))
-            log_query(log_path, f"snowball-{kind}:{via}", s, n if rows is not None else None, n, out,
-                      kind="snowball", degraded="yes" if err else "")
+            log_query(log_path, f"snowball-{kind}:{via}", s, counts.get("hits"), n, out,
+                      kind="snowball", incomplete=counts.get("incomplete"), degraded="yes" if err else "")
             if rows:
                 got_any = True
                 for r in rows:
@@ -350,7 +382,6 @@ def enrich_ids(rows):
                 pass
             time.sleep(0.2)
         if not r.get("title") and r.get("arxiv"):
-            r["title"] = f"arXiv:{r['arxiv']} (title not fetched — run search_arxiv.py --ids)"
             r["url"] = f"https://arxiv.org/abs/{r['arxiv']}"
         out.append(r)
     return out
@@ -362,12 +393,14 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["refs", "cites", "repo-cites", "page-ids"])
     ap.add_argument("items", nargs="+", help="seed IDs / @file (refs, cites); owner/repo or @repos.json (repo-cites); URLs (page-ids)")
     ap.add_argument("--via", default="auto", help="auto | all | comma list (fallback order) of europepmc,crossref,s2,openalex")
-    ap.add_argument("--max", type=int, default=1000, help="max links per seed and source (default 1000)")
-    ap.add_argument("--min-seeds", type=int, default=1, help="keep records linked to at least this many seeds")
+    ap.add_argument("--max", type=int, default=sys.maxsize, help="explicit link budget per seed and source")
+    ap.add_argument("--min-seeds", type=int, default=1, help="legacy priority threshold, keeps all rows")
     ap.add_argument("--no-enrich", action="store_true", help="do not fetch full metadata for bare PMIDs/DOIs")
     ap.add_argument("--log", help="search log TSV (default $SURVEY_QUERY_LOG)")
     ap.add_argument("--out", default="-")
     a = ap.parse_args()
+    if a.max < 1 or a.min_seeds < 1:
+        ap.error("limits must be positive")
     items = read_seeds(a.items)
     if not items:
         raise SystemExit("no seeds / items given")
@@ -401,14 +434,15 @@ if __name__ == "__main__":
     for r in rows:
         r.pop("_thin", None)
         r["seed_count"] = len(r.get("seeds") or [])
-    rows = [r for r in rows if r["seed_count"] >= a.min_seeds and (r.get("title") or r.get("doi"))]
+        if a.min_seeds > 1:
+            r["seed_priority"] = r["seed_count"] >= a.min_seeds
     rows.sort(key=lambda r: (-r["seed_count"], -(int(r.get("citations") or 0))))
     write_jsonl(a.out, rows)
     log(f"[snowball] {a.cmd}: {len(rows)} unique records from {len(items)} seeds/items"
-        + (f" (min-seeds {a.min_seeds})" if a.min_seeds > 1 else ""))
+        + (f" (priority at {a.min_seeds} seeds, no exclusions)" if a.min_seeds > 1 else ""))
     if ok and a.cmd in ("refs", "cites"):
         reached = {s for r in rows for s in r.get("seeds", [])}
-        if a.min_seeds == 1 and set(items) - reached:
+        if set(items) - reached:
             log("[snowball] partial coverage: at least one seed had no usable records")
             sys.exit(2)
     if not ok:

@@ -52,7 +52,7 @@ def expansion_candidates(plan, rows, approved=(), excluded=()):
         if ((topic.strip() and topic in title) or
                 (groups and all(any(t in title for t in group) for group in groups))):
             possible.append(row)
-    return (high or possible)[:50]
+    return high or possible
 
 
 def followup(plan, rows, budget, approved=(), excluded=()):
@@ -89,7 +89,8 @@ def followup(plan, rows, budget, approved=(), excluded=()):
         for kind in ("name", "refs", "cites", "author", "team"):
             if proposals[kind] and len(result)<budget:
                 q = proposals[kind].pop(0)
-                q["max"] = 25
+                if kind not in ("refs", "cites"):
+                    q["max"] = 25
                 result.append(q)
     return result
 
@@ -169,3 +170,16 @@ def target_queries(plan):
             opts = {k: target[k] for k in ("from", "to", "year", "direction") if target.get(k)}
             yield dict(source=src, query=terms[src], strategy="name", target=name,
                        round="named", max=target.get("max", 15), **opts)
+
+
+def planned_queries(plan):
+    """Resolve the same query set for search, offline audit and report builds."""
+    queries = list(plan.get("queries", []))
+    if plan.get("concepts"):
+        for q in concept_queries(plan["concepts"], plan.get("sources", ["pubmed", "europepmc"])):
+            if q not in queries:
+                queries.append(q)
+    for q in target_queries(plan):
+        if q not in queries:
+            queries.append(q)
+    return queries
