@@ -2,7 +2,9 @@
 
 Turn a research question into an **offline HTML review**. Follow each finding to its sources, see where the evidence comes from and check its limits.
 
-[Preview](docs/preview.png) · [Offline demo](#offline-demo) · [Install in your assistant](docs/usage.md#安装) · [中文](README.md)
+[Offline demo](#offline-demo) · [Install in your assistant](docs/usage.md#安装) · [中文](README.md)
+
+[![Sample report in Chinese on AI agents and scientific discovery, showing the overview, a key finding and its evidence chart](docs/preview.png)](docs/preview.png)
 
 ## Get started
 
