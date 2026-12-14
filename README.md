@@ -2,7 +2,9 @@
 
 把研究问题整理成一份**离线 HTML 综述**。先看结论，再点开对应论文、证据位置和局限。
 
-[报告预览](docs/preview.png) · [离线示例](docs/usage.md#离线示例) · [其他安装方式](docs/usage.md#安装) · [English](README.en.md)
+[离线示例](docs/usage.md#离线示例) · [其他安装方式](docs/usage.md#安装) · [English](README.en.md)
+
+[![《AI 智能体与自主科学发现》示例报告，展示研究概览、关键发现及对应的证据图表](docs/preview.png)](docs/preview.png)
 
 ## 开始调研
 
