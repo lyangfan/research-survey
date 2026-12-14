@@ -86,8 +86,6 @@ def check_publications(works, meta, err, warn, strict=False):
                 issue(f"{tag}: missing publication_year or published_online")
         if state == "unverified" or "TODO:" in str(w.get("note", "")):
             issue(f"{tag}: outstanding editorial review")
-        if w.get("review_alerts") and not w.get("alert_resolution"):
-            issue(f"{tag}: check correction/retraction signals")
         for k in ("title", "checked", "found_via", "contrib"):
             if not w.get(k):
                 issue(f"{tag}: missing {k}")

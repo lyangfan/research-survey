@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from citation_index import coverage, has_title, recovery_queries
-from common import aliases, clean_title, norm_title, read_records
+from common import aliases, clean_title, dedup_key, norm_doi, norm_title, read_records
 from discovery import planned_queries
 
 MODES = {"quick": 50, "standard": 200, "deep": 500, "methods": 250, "discovery": 300, "update": 200}
@@ -85,9 +85,10 @@ def external_limits(review):
         yield dict(row, remaining=None if before is None else before-after-recovered)
 
 
-def missing_from_pool(path, known, titles, merged):
+def missing_from_pool(path, known, titles, merged, rows=None):
     """Audit each raw pool separately. Preserve a pointer even for records with no ID."""
-    rows = read_records(path)
+    if rows is None:
+        rows = read_records(path)
     bare, skipped = [], []
     for number, row in enumerate(rows, 1):
         ids = aliases(row)
@@ -103,7 +104,7 @@ def missing_from_pool(path, known, titles, merged):
                        remaining=len(missing), missing=missing, reason=reason)
 
 
-def inspect_retrieval(root, plan, review, candidates, resolve=None):
+def inspect_retrieval(root, plan, review, candidates, resolve=None, observe=None):
     mode = plan.get("mode", "standard")
     legacy = legacy_counts(root)
     known = {key for row in candidates if has_title(row) for key in aliases(row)}
@@ -111,15 +112,47 @@ def inspect_retrieval(root, plan, review, candidates, resolve=None):
     merged = (root/"candidates.jsonl").is_file()
     records = list(external_limits(review))
     tracked = {}
+    batches = []
+    raw_keys = set()
+
+    def register(rows):
+        for record in rows:
+            if not record.get("doi") and "doi.org/" in str(record.get("url", "")):
+                record = dict(record, doi=norm_doi(record["url"]))
+            identifiers = aliases(record)
+            raw_keys.update(identifiers)
+            if not identifiers and record.get("title"):
+                raw_keys.add(dedup_key(record))
+            if observe:
+                observe(record)
+
+    seeds = root/"cand_must.jsonl"
+    if seeds.is_file():
+        register(read_records(seeds))
     complete = {}
     # Match only the same provider, scope, search expression and filters.
     for q in planned_queries(plan):
         path, state = resolve(q) if resolve else paths(root, q, mode)
-        if not state.is_file() or not path.is_file() or path.name in tracked:
+        if path.name in tracked:
+            continue
+        batch = dict(pool=path.name, source=q["source"], status="missing", rows=0)
+        batches.append(batch)
+        if not state.is_file():
             continue
         meta = json.loads(state.read_text(encoding="utf-8"))
-        if meta.get("status") not in ("success", "empty"):
+        batch["status"] = meta.get("status", "missing")
+        if batch["status"] not in ("success", "empty"):
             continue
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != meta.get("hash"):
+            batch["status"] = "unverified"
+            if not path.is_file():
+                continue
+        rows = read_records(path)
+        batch["rows"] = len(rows)
+        batch["hash"] = meta.get("hash")
+        register(rows)
+        if meta.get("count", len(rows)) != len(rows):
+            batch["status"] = "unverified"
         identity = json.dumps({k: v for k, v in q.items() if k not in ("max", "round")}, sort_keys=True)
         tracked[path.name] = identity
         gaps = provider_gaps(q, mode, meta, legacy.get(path.name))
@@ -140,7 +173,7 @@ def inspect_retrieval(root, plan, review, candidates, resolve=None):
         for gap in gaps:
             records.append(dict(gap, stage="search", direction=direction, pool=path.name,
                                 remaining=None if gap["before"] is None else max(0, int(gap["before"])-gap["after"])))
-        for gap in missing_from_pool(path, known, titles, merged):
+        for gap in missing_from_pool(path, known, titles, merged, rows):
             records.append(dict(gap, direction=direction, source=q["source"], pool=path.name))
     index = root/"forward-index.json"
     citations = None
@@ -173,7 +206,9 @@ def inspect_retrieval(root, plan, review, candidates, resolve=None):
     if citations:
         missing.difference_update(citations["missing"])
         missing.difference_update(citations["single_seed_missing"])
-    return dict(records=records, blocked=sorted(blocked), partial_pools=sorted(partial),
+    untracked = sorted(dedup_key(row) for row in candidates
+                       if batches and not (aliases(row) | {dedup_key(row)}) & raw_keys)
+    return dict(records=records, batches=batches, untracked=untracked, blocked=sorted(blocked), partial_pools=sorted(partial),
                 queries=recovery_queries(sorted(missing), "title:recovery")), citations
 
 

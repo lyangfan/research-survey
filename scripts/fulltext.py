@@ -48,10 +48,11 @@ def targets(analysis):
 def requested(works, analysis, config=None, hints=None, deferred=()):
     """An explicit shortlist overrides automatic ranking. Empty means no requests."""
     by_id = {work_id(w): w for w in works if w.get("verification") != "retracted"}
-    related, primary, debated = {}, set(), set()
+    related, primary, debated, leads = {}, set(), set(), {}
     for key, item, ev in targets(analysis):
         if ev["work"] in by_id:
             related.setdefault(ev["work"], []).append(item["text"])
+            leads.setdefault(ev["work"], ev.get("finding") or item["text"])
             if ev.get("stance") != "context":
                 primary.add(ev["work"])
                 if key.startswith("debates/"):
@@ -93,7 +94,7 @@ def requested(works, analysis, config=None, hints=None, deferred=()):
             pre, public = pre or public, ""
         if public and (not isinstance(public, str) or not web_url(public)):
             raise ValueError(f"Invalid public URL for {k}")
-        question = item.get("question") or "核对原文的研究条件和结论边界"
+        question = item.get("question") or f"请核对原文中的条件与依据是否支持「{leads[k][:100]}」"
         if not isinstance(question, str):
             raise ValueError("Expected a text question")
         rows.append(dict(work=k, title=w.get("title") or w["name"], doi=doi,
@@ -105,37 +106,82 @@ def requested(works, analysis, config=None, hints=None, deferred=()):
 
 
 def report_requests(root, works, analysis):
+    return report_queue(root, works, analysis)[0]
+
+
+def report_queue(root, works, analysis):
     """A published HTML only contains explicitly enabled public metadata."""
     path = Path(root)/"fulltext_requests.json"
     root = Path(root)
-    rows = requested(works, analysis, load(path, []), load(root/".survey/fulltext/sources.json", {}),
+    config = load(path, [])
+    if not isinstance(config, list):
+        raise ValueError("fulltext_requests.json must be an array")
+    rows = requested(works, analysis, config, load(root/".survey/fulltext/sources.json", {}),
                      load(root/".survey/fulltext/deferred.json", []))
     state = load(root/".survey/fulltext/state.json", {})
     if state.get("baseline") != fingerprint([works, analysis]):
+        if state.get("received"):
+            raise ValueError("source works or evidence changed since PDF receipt. Reconcile with the last revision")
         state = {"received": {}}
-    return remaining(rows, state, local_texts(root))
+    pending = sum(r["work"] in state["received"] for r in rows)
+    return remaining(rows, state, local_texts(root)), pending
+
+
+def request_issues(root, works, analysis):
+    """Never promote an automated suggestion to a public request without review."""
+    path = root/"fulltext_requests.json"
+    out = root/"out"/"fulltext"
+    if not path.exists():
+        csv_path = out/"requests.csv"
+        if (any(load(out/name, []) for name in ("requests.json", "sources.json", "deferred.json"))
+                or (csv_path.is_file() and len(csv_path.read_text(encoding="utf-8-sig").splitlines()) > 1)):
+            yield "Review the draft queue. Set fulltext_requests.json to a reviewed list or [] before delivery"
+        return
+    config = load(path, [])
+    rows = report_requests(root, works, analysis)
+    questions = {r["work"]: r.get("question") for r in config}
+    used = {}
+    for row in rows:
+        if row["lookup_pending"] or (row["open_url"] and not row["force_request"]):
+            continue
+        k = row["work"]
+        question = " ".join((questions[k] or "").casefold().split())
+        if not question or question == "核对原文的研究条件和结论边界":
+            yield f"{k}: fulltext_requests.json needs a specific question"
+        elif question in used:
+            yield f"{k}: fulltext question duplicates {used[question]}. Specify which evidence to check"
+        used[question] = k
 
 
 def csv_cell(v):
     return "'" + v if v.lstrip().startswith(("=", "+", "-", "@")) else v
 
 
-def list_requests(root, rows, pending):
-    out = root/"out"/"fulltext"
+def request_csv(rows):
+    f = io.StringIO(newline="")
+    writer = csv.writer(f)
+    writer.writerow(["优先顺序", "文献 ID", "标题", "DOI", "DOI 链接", "原文", "公开全文", "预印本", "待核实问题", "涉及的结论"])
+    for i, r in enumerate(rows, 1):
+        writer.writerow([i]+[csv_cell(r[k]) for k in ("work","title","doi","resolver","url","open_url","preprint","question")]
+                        + [csv_cell(" / ".join(r["affects"]))])
+    return f.getvalue()
+
+
+def uploads(rows):
+    return [r for r in rows if not r["lookup_pending"] and (not r["open_url"] or r["force_request"])]
+
+
+def list_requests(root, rows, pending, *, destination=None, quiet=False):
+    out = destination if destination is not None else root/"out"/"fulltext"
     out.mkdir(parents=True, exist_ok=True)
     waiting = [r for r in rows if r.get("lookup_pending")]
     write(out/"deferred.json", waiting)
     rows = [r for r in rows if not r.get("lookup_pending")]
     sources = [r for r in rows if r["open_url"] and not r["force_request"]]
-    rows = [r for r in rows if not r["open_url"] or r["force_request"]]
+    rows = uploads(rows)
     write(out/"sources.json", sources)
     write(out/"requests.json", rows)
-    with (out/"requests.csv").open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.writer(f)
-        writer.writerow(["优先顺序", "文献 ID", "标题", "DOI", "DOI 链接", "原文", "公开全文", "预印本", "待核实问题", "涉及的结论"])
-        for i, r in enumerate(rows, 1):
-            writer.writerow([i]+[csv_cell(r[k]) for k in ("work","title","doi","resolver","url","open_url","preprint","question")]
-                            + [csv_cell(" / ".join(r["affects"]))])
+    (out/"requests.csv").write_bytes(request_csv(rows).encode("utf-8-sig"))
     lines = [f"待补全文 {len(rows)} 篇，已收到待核实 {pending} 篇。"]
     if waiting:
         lines.append(f"另有 {len(waiting)} 篇入口查询未完成，稍后重试，暂时无需上传。")
@@ -155,7 +201,8 @@ def list_requests(root, rows, pending):
             links.append(f"[预印本]({r['preprint']})")
         lines += ["   " + " · ".join(links), ""]
     (out/"message.md").write_text("\n".join(lines)+"\n", encoding="utf-8")
-    print("\n".join(lines))
+    if not quiet:
+        print("\n".join(lines))
 
 
 def extract(path):
@@ -349,7 +396,7 @@ def apply_review(analysis, form, state, private):
     return result, changed
 
 
-def publish(root, result, changes, rows, args, invoke):
+def publish(root, result, changes, rows, args, invoke, state, form):
     """Build entirely in a new directory. Never overwrite the source or previous reports."""
     parent = root/"out"/"revisions"
     parent.mkdir(parents=True, exist_ok=True)
@@ -364,6 +411,22 @@ def publish(root, result, changes, rows, args, invoke):
             if src.is_file():
                 (tmp/"narrative").mkdir(exist_ok=True)
                 shutil.copy2(src, tmp/"narrative"/src.name)
+        review = load(tmp/"review.json", {})
+        if state.get("latest"):
+            prior = load(parent/state["latest"]/"review.json", {})
+            if prior.get("changes"):
+                review["changes"] = prior["changes"]
+        for wid, decisions in form.get("edition_reviews", {}).items():
+            review.setdefault("changes", {}).setdefault(wid, {}).update(decisions)
+        if review:
+            write(tmp/"review.json", review)
+        revised = load(tmp/"works.json", [])
+        checked = {e["work"] for group in GROUPS for item in result.get(group, [])
+                   for e in item.get("evidence", []) if e.get("review") and e["level"] == "full_text"}
+        for work in revised:
+            if work_id(work) in checked and work.get("reading_depth") != "full_text":
+                work["reading_depth"] = "excerpt"
+        write(tmp/"works.json", revised)
         write(tmp/"analysis.json", result)
         write(tmp/"fulltext_requests.json", [dict(work=r["work"], question=r["question"], open_url=r["open_url"],
                                                     force_request=r["force_request"], preprint=r["preprint"]) for r in rows])
@@ -376,7 +439,19 @@ def publish(root, result, changes, rows, args, invoke):
             opts.append("--no-map")
         if args.world:
             opts += ["--world", str(args.world.resolve())]
-        invoke(tmp, "build", ".", "--strict", *opts, "-o", "survey.html")
+        # Recheck the original search pools without copying private input into a revision.
+        opts += ["--search-root", str(root.resolve()), "--screened", args.screened]
+        try:
+            invoke(tmp, "build", ".", "--strict", *opts, "-o", "survey.html")
+        except subprocess.CalledProcessError:
+            report = load(tmp/"out/reconciliation.json", {})
+            missing = [row for row in report.get("changes", []) if "decision" not in row]
+            if missing:
+                path = root/".survey"/"fulltext"/("notices-"+fingerprint(result)[:12]+".json")
+                write(path, dict(changes=missing, analysis=result))
+                print("Recheck notices against revised evidence, then add edition_reviews to the review form:", path)
+            raise
+        invoke(tmp, "build", ".", "--verify-report", *opts, "-o", "survey.html")
         invoke(tmp, "export_bibtex", ".", "--out", "references")
         tmp.rename(parent/stamp)
     print("New report:", parent/stamp/"survey.html")
@@ -451,9 +526,13 @@ def run(root, args, invoke):
     if args.action == "revise":
         if not args.review:
             raise ValueError("pass --review path/to/completed-form.json")
-        analysis, changes = apply_review(analysis, load(args.review, {}), state, private)
+        form = load(args.review, {})
+        analysis, changes = apply_review(analysis, form, state, private)
+        editions = form.get("edition_reviews", {})
+        if not isinstance(editions, dict) or not all(isinstance(v, dict) for v in editions.values()):
+            raise ValueError("edition_reviews must be keyed by work ID and notice key")
         rows = requested(works, analysis, config, hints, deferred)
-        state["latest"] = publish(root, analysis, changes, remaining(rows, state, local), args, invoke)
+        state["latest"] = publish(root, analysis, changes, remaining(rows, state, local), args, invoke, state, form)
         state["analysis_hash"] = fingerprint(analysis)
         write(private/"state.json", state)
     pending = review_form(private, analysis, state, rows)

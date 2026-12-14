@@ -26,7 +26,7 @@ description: Use for an evidence-linked literature or field survey (调研、综
 2. 编辑 `plan.json`。为每个方向添加 `targets` 具名对象及别称，各自独立查题名和摘要。不同 AND、OR 组合显式加括号。把主题拆成概念块，加入同义词、缩写、上下位词和相关语言术语。生命科学优先 PubMed、Europe PMC、预印本服务器与联盟门户，计算机方向结合 arXiv、Semantic Scholar、DBLP 和 OpenReview，其他方向结合 OpenAlex、Crossref 与学科库。需要人工检索的库用合规方式，Zotero 等可导入 CSL JSON 或 RIS。遵守限速，禁止绕过访问控制。
 3. 各方向分别做关键词、名称检索。中文选题配英文 `ranking_terms`，已知论文漏检时补做标题和数字变体检索。参见[检索与排序选项](references/workflow.md)。从最新综述、评论、门户补找可能改题的正式版、其他语言名称和独立验证，再以综述和代表作为种子双向追踪引文，核对门户 Publications、工具文档引用页、仓库 CITATION 和 README。补查关键作者与团队。标明策略、轮次和目标方向，区分检索命中、必收清单和人工补充。无适用来源时说明原因。使用底层脚本时先设 `SURVEY_QUERY_LOG`，单条核验记入 `SURVEY_LOOKUP_LOG`。
 4. `python survey.py run DATA --rounds 1` 执行检索、合并和初步分析。额外扩展轮次 0–3，查阅 `out/suggestions.json`，按薄弱方向继续补检。失败或不完整先重试并检查状态，无法完成则披露。只有本地输入时可 `--offline`。缓存命中、零新增和检索饱和分别记录。
-5. 在 `screening.csv` 逐条记录 `include`、排除理由 `reason`、方向 `dirs`（分号分隔，主方向在前）、里程碑 `featured` 和备注。复跑后核对 `screening.next.csv` 继承的决定再使用新表。审阅相同标识符、版本链接、题名近似、作者与冲突，核实同名基因的物种、组织和版本，检查 `out/year-review.json` 的跨年记录。`python survey.py draft DATA` 生成待核查草稿。
+5. 在 `screening.csv` 逐条记录 `include`、排除理由 `reason`、方向 `dirs`（分号分隔，主方向在前）、里程碑 `featured` 和备注。复跑后核对 `screening.next.csv` 继承的决定再使用新表。审阅相同标识符、版本链接、题名近似、作者与冲突，核实同名基因的物种、组织和版本，检查 `out/year-review.json` 的跨年记录。同一排除理由用于多篇时，保留逐条不同的备注，或记录共同标准与抽查实例。排除勘误、撤稿通知或其他版本时保留与原作的关联。`python survey.py draft DATA` 生成待核查草稿。
 6. 筛选后和定稿后运行 `python survey.py audit DATA`。报告各策略及累计对事先核实清单的召回、遗漏、分方向来源与饱和度。至少 5 篇相关工作且最近连续两轮有效检索的新增占比均低于 5% 才标记饱和。失败、缺失、重复和待筛选记录不能用来证明饱和。缺少清单或日志时直说无法估计。未饱和方向换来源或线索再补一轮，仍有缺口写入 `review.json` 的 `followup`。独立评测使用 `benchmark --gold`，明确分母和样本来源。
 
 ## 3. 从原文建立证据
@@ -36,8 +36,8 @@ description: Use for an evidence-linked literature or field survey (调研、综
 按[数据格式](references/data-schema.md)将核实后的草稿整理为 `works.json`。必要时迭代筛选与阅读。
 
 - 每篇保留稳定 `id`、完整题名、可读简称、所有作者（含机构作者）、主导单位、原始链接、取得日期、核查日期与检索策略。首发日取预印本 v1 或首次在线公开日。正式版另记在线发表日期和引用年份。保留两个版本的标识符。未知机构标未核实，国家留空。
-- `peer: true` 必须有期刊或会议的官方证据，注明 workshop。自报录用、预印本和产品需分别标明。逐条查看可能的勘误、撤稿和版本变化，记录处理依据。生成草稿、自动识别 DOI、获取摘要都不能替代核查。
-- `python survey.py analyze DATA` 生成阅读清单、候选段落和引文关系建议。可用 `fulltext.json` 指定获授权的本地文本，`--vectors` 提供自备向量。至少阅读所有入选摘要，里程碑与核心结论查阅可获得的全文，深度模式逐篇尝试全文。记录版本、章节、图表、条件和阅读层级。全文不可得时降低断言强度。不得把摘要外推成方法细节。
+- `peer: true` 必须有期刊或会议的官方证据，注明 workshop。自报录用、预印本和产品需分别标明。按[筛选与版本复核](references/review.md#筛选与版本复核)查看 `out/reconciliation.json` 的 `changes`，逐条核对原文和更正通知，更新受影响的数字、图表与结论。仍为预印本的逐篇记录 `version_check`。生成草稿、自动识别 DOI、获取摘要都不能替代核查。
+- `python survey.py analyze DATA` 生成阅读清单、候选段落和引文关系建议。可用 `fulltext.json` 指定获授权的本地文本，`--vectors` 提供自备向量。至少阅读所有入选摘要，里程碑与核心结论查阅可获得的全文，深度模式逐篇尝试全文。在每篇工作记录 `reading_depth`，并在证据中注明版本、章节、图表与条件。未知机构和资源写明核查入口、日期和缺口。全文不可得时降低断言强度。不得把摘要外推成方法细节。
 - 编写 `analysis.json`。每条发现给出判断、依据与适用范围，关联论文、定位和原文发现。保留反证与例外。争议给出双方最强证据并核对数据、指标和设置能否直接比较。研究空白写最近工作、剩余问题、风险和可检验的下一步。证据不足时保留未知，不虚构争议或创新性。方法模式补充输入、数据集、资源、优劣与适用条件。逐边核实 `cites`、`builds_on` 和共享数据集，主题相似不能代替引用。
 - 写“研究发现与证据”时，围绕读者要做的判断，从发现、争议和空白中选 1–3 条最重要的内容，按[重点和图表格式](references/data-schema.md#怎样选重点与画图)写入 `focus`。每条用短标题给出判断，一两句点出依据和关键限制，加粗最有信息量的原文片段。仅在同一来源内有可比数据时给对应证据添加 `chart`。定性或不可比的结果并列情境与局限，避免强行量化。其余条目用一句可独立理解的标题，保留展开所需的证据与反例。
 - 依照[分类和团队口径](references/taxonomy-and-teams.md)从文献归纳方向，参考综述校准名称。标记主方向与里程碑，时间轴按阶段组织。按[方向导读](references/review.md#以研究问题组织阅读)填写每个方向的 `guide`，用问题、1–3 条关键判断和限制带读者进入原文。记录别称与参与机构，分别核对首发年和期刊年。团队细化至有公开证据的课题组、部门或协作组织。
@@ -62,11 +62,13 @@ python survey.py audit DATA --strict
 python survey.py reconcile DATA --strict
 python survey.py check DATA --strict
 python survey.py build DATA --strict
+python survey.py verify-report DATA --offline
 python scripts/screenshot.py DATA/out/survey.html --outdir DATA/out/desktop
 python scripts/screenshot.py DATA/out/survey.html --width 390 --height 844 --outdir DATA/out/mobile
 ```
 
 - [构建与截图](references/html-build-and-verify.md)说明地图缓存、本地 `--world` 和 `--offline --no-map`。按发布场景选择合规地图，保留 ECharts 声明。旧数据可先普通构建，未核查的草稿必须标明缺口。
+- 严格构建后，`verify-report` 回读 HTML 数据、审计文件和已确认的补读清单。若失败，先查版本和差异再重建。正文与来源是否相符需另行逐条复核。
 - 核对 `out/geography.json` 与 `out/affiliations.csv`。已定位加未定位应等于全部收录数。复核有研究但没有团队案例的地区，逐个点击地区检查条数、单位、归属依据和详情。更新或接收全文后重查受影响记录，保留仍无法确定的项目。
 - 按[质量清单](references/quality-checklist.md)逐节查看桌面与窄屏截图，检查标题、标签、图表、空状态、证据跳转、比较、筛选导出和打印。重新打开至少 10% 的来源抽检，核心结论全部回查。错误修复后重建。无法验证的部分明确说明。
 - 交付离线单文件 HTML、截图、BibTeX/RIS、标识符和可更新数据，附检索与核验日志、清单、逐篇资源表和审计表。说明核查日期、规模、主要结论、局限和未核实项。排除令牌、缓存、未经授权的全文和私人资料。

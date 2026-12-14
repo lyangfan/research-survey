@@ -35,6 +35,8 @@ Agent 先审阅，然后在数据目录写 `fulltext_requests.json`。按优先�
 ]
 ```
 
+运行过 `request` 且仍有草稿时，严格构建会提醒确认清单。为每篇需要上传的文献填写具体问题，指出待核对的指标、图表、条件或分歧。相同套话无法通过。明确留空用 `[]`。构建按当前清单、公开入口和接收状态同步生成 HTML、CSV、JSON 和对话草稿。HTML 下载的 CSV 与 `out/fulltext/requests.csv` 使用同一份内容。用 `python survey.py verify-report DATA --offline` 回读检查。收到文件之后继续使用独立修订流程，保留初版。
+
 上面使用[公开样本](../examples/agent-science-mini/fulltext_requests.json)演示操作。对话中直接给出题名、DOI 链接、出版方页面、需要核对的问题。没有 DOI 时用可信的论文链接。示例话术如下。
 
 > 初版可以先看。还想核实机器人平台在哪些步骤需要人介入，这会影响对自动化程度的判断。你可以把 [CREST 的论文](https://doi.org/10.1038/s41586-025-09640-5)（DOI `10.1038/s41586-025-09640-5`）的 PDF 发回这里，无需改名。只分享你有权提供的文件，稍后补充也可以。
@@ -75,6 +77,8 @@ python survey.py revise DATA --review DATA/.survey/fulltext/checked.json --offli
 ```
 
 需要地图时按原构建设置使用 `--world` 或本地缓存。命令检查版本、页码、文本片段和证据结构，并在 `out/revisions/<时间>/` 另存严格构建的 `survey.html`、`changes.json` 与引用文件。打开“全文复核”可比较判断变化。片段命中只表明文字在对应页出现，仍需人工或 Agent 判断证据能否支持结论。
+
+如果修订改变已核查通知涉及的结论或图表，构建会暂停。阅读 `.survey/fulltext/notices-*.json` 中本次拟发布的证据与关联通知。按[版本复核](review.md#筛选与版本复核)重查后，在私有复核表顶层填写 `edition_reviews`，结构与 `review.json` 的 `changes` 相同。使用本次复核后的指纹重试 `revise`。旧版本保留原判断。
 
 多次补交仍以原来的 DATA 目录执行。后续修订沿用上次成功的 `analysis.json`，原始报告保留。不要删除用于继续修订的版本目录。已变化的基线、过期表单及损坏的页文会被拒绝。普通 `build DATA` 始终读取原始稿。需要把修订转成独立项目时，复制选定版本的公开数据及 `narrative/`，在副本内整理后重新构建。
 

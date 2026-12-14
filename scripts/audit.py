@@ -84,19 +84,25 @@ def audit(root, plan, resolve, screened):
         report("coverage", args)
 
 
-def screening_flow(root, screened, files):
+def screening_flow(root, screened, files, *, rows=None, candidates=None, retrieved=None):
     """Return a flow only if decisions still refer to exactly the current pool."""
     path = root/screened
     if not path.is_file() or not (root/"candidates.jsonl").is_file():
         return None
-    with path.open(encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    candidates = read_records(root/"candidates.jsonl")
-    if {r["key"] for r in rows} != {dedup_key(r) for r in candidates} or len(rows)!=len(candidates):
+    if rows is None:
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+    if candidates is None:
+        candidates = read_records(root/"candidates.jsonl")
+    keys = {r.get("key") for r in rows}
+    if (len(keys) != len(rows) or len(rows) != len(candidates)
+            or keys != {dedup_key(r) for r in candidates}):
         return None
     included = sum(r.get("include") == "1" for r in rows)
     excluded = sum(r.get("include") == "0" for r in rows)
-    return dict(retrieved=sum(len(read_records(f)) for f in files), unique=len(candidates),
+    if retrieved is None:
+        retrieved = sum(len(read_records(f)) for f in files)
+    return dict(retrieved=retrieved, unique=len(candidates),
                 screened=included+excluded, excluded=excluded, included=included,
                 pending=len(rows)-included-excluded,
-                unexplained=sum(r.get("include")=="0" and not r.get("reason") for r in rows))
+                unexplained=sum(r.get("include")=="0" and not (r.get("reason") or "").strip() for r in rows))

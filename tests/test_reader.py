@@ -246,6 +246,7 @@ class Reader(unittest.TestCase):
                           p.locator("#request-list details").first.inner_text())
             with p.expect_download() as transfer:
                 p.locator("#request-download").click()
+            self.assertEqual(transfer.value.path().read_bytes(), (root/"fulltext/requests.csv").read_bytes())
             download = transfer.value.path().read_text(encoding="utf-8")
             self.assertIn("10.1038/s41586-025-09640-5",download)
             self.assertNotIn("10.1038/s41586-026-10644-y",download)
@@ -303,7 +304,9 @@ class Reader(unittest.TestCase):
                        for i in ("co-scientist","moose")],
                 path=[["moose","Other method","Test note"]])
             item = next(w for w in works if w["id"]=="co-scientist")
-            item.update(aliases=["Artificial test name"], affiliations=["Secondary affiliation"])
+            item.update(aliases=["Artificial test name"], affiliations=["Secondary affiliation"],
+                        reading_depth="excerpt", version_check=dict(url="https://example.org/entry",
+                        checked="2026-01-02", note="Edition lookup <script>"))
             item["dirs"].append("LAB")
             review=dict(resources={w["id"]:dict(status="unknown",note="Abstract only") for w in works},
                         targets={"Example":dict(status="pending",reason="Check archive")})
@@ -336,6 +339,8 @@ class Reader(unittest.TestCase):
             p.keyboard.press("Escape")
             p.locator('.is-current .g-card h4 button').first.click()
             self.assertIn("Supplement only",p.locator("#drawer").inner_text())
+            self.assertIn("全文节选", p.locator("#drawer").inner_text())
+            self.assertIn("Edition lookup <script>", p.locator("#drawer").inner_text())
             self.assertEqual(p.locator("#drawer .res-info a").first.get_attribute("href"),"https://example.org/data")
             p.keyboard.press("Escape")
             p.locator('[data-mode="tree"]').click()

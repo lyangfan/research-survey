@@ -130,7 +130,7 @@ function availability(w) {
  const names={public:tr('公开','Public'),partial:tr('部分公开','Partial'),
    restricted:tr('受限','Restricted'),unavailable:tr('未公开','Unavailable'),
    unknown:tr('待核实','Unverified'),na:tr('不适用','Not applicable')};
- return `<div class="res-info"><strong>${esc(names[a.status]||tr('待核实','Unverified'))}</strong> ${esc(a.note)}
+ return `<div class="res-info"><strong>${esc(names[a.status]||tr('待核实','Unverified'))}</strong> ${esc(a.note)} ${external(a.source,a.checked||tr("核查来源","Source"))}
   ${a.links.map(r=>`<div>${external(r.url,r.role)} ${esc(r.reason)}</div>`).join('')}</div>`
 }
 if(DATA.review){

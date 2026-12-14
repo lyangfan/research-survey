@@ -161,7 +161,8 @@
 - `id` 建议为稳定的字符串。未提供时使用去重键，补录 DOI 时键可能改变。`cites` 和 `builds_on` 分别是引用和方法继承的目标 ID 列表，`datasets` 是数据集名列表。核对 `out/citation-proposals.json` 后才写入成稿。比较视图可填写 `method`、`requirements`、`strengths`、`limitations`、`use_case` 和 `conditions`。
 - 未公开的调研材料可使用 `venue_type: "report"`，以 `date` 记录材料落款日，省略 `first_public_date`，说明材料来源、访问限制与日期口径。不得把未公开材料标为已发表。
 - 公开文献的 `date` 与 `first_public_date` 同义，同时存在时须一致。`preprint_date` 取 v1，`published_online` 取正式版在线日期。`publication_year` 使用所引用版本的年份，例如预印本 2024 年首发、会议 2025 年收录，时间轴用 2024 年，引用会议版用 2025 年。`retrieved_at` 记录获取时间。`checked` 或 `checked_at` 是复核日期，精确到日。草稿中的待办提示应在实际核查后处理。
-- `verification` 可以是 `published_verified`、`accepted_verified`、`preprint`、`reported`、`unverified`、`corrected` 或 `retracted`。正式发表或录用需 `peer: true` 并提供 `verification_url`。勘误、撤稿也要附核实链接。撤稿不得支持结论。`review_alerts` 提示勘误等风险，复核结果记入 `alert_resolution`。待核实条目不能直接通过严格构建。
+- `verification` 可以是 `published_verified`、`accepted_verified`、`preprint`、`reported`、`unverified`、`corrected` 或 `retracted`。正式发表或录用需 `peer: true` 并提供 `verification_url`。勘误、撤稿也要附核实链接。撤稿不得支持结论。`review_alerts` 提示勘误等风险。复核结果按[筛选与版本复核](review.md#筛选与版本复核)记入 `review.json` 的 `changes`。旧的 `alert_resolution` 文字可保留作说明，不能代替逐条复核。
+- 新项目每条工作填 `reading_depth`，取 `metadata`、`abstract`、`excerpt`（读了全文中的部分章节）、`full_text` 或 `official`（官方材料）。预印本另填 `version_check`，含 `url`、`checked` 和 `note`。记录已核实的正式版时保留原版本标识。
 
 ## analysis.json
 
@@ -185,7 +186,7 @@
 
 `work` 引用 `works.json` 中的工作。`level` 取 `metadata`、`abstract`、`full_text`、`official`，`locator` 记录摘要、段落、图表或页码。`url` 可直接定位原文，缺省时使用文献链接。`stance` 取 `support`、`challenge` 或 `context`。争议与空白使用相同结构，争议须有支持和质疑两种证据。可补充 `conditions`、`risk`、`resources`、`limitations`、`next_step`。详见[示例](../examples/agent-science-mini/analysis.json)。
 
-选填 `flow`，复核 `out/flow.json` 中的 `retrieved`、`unique`、`screened`、`excluded`、`included`、`pending`、`unexplained` 和 `incomplete`。来源未完成、筛选未决或缺排除理由时先补查。无法恢复历史检索记录时省略该对象并说明局限。
+有筛选表时，构建会自动计算 `flow`，无需手填。若已填写，须与当前筛选一致。复核 `out/flow.json` 中的 `retrieved`、`unique`、`screened`、`excluded`、`included`、`pending`、`unexplained` 和 `incomplete`。来源未完成、筛选未决或缺排除理由时先补查。无法恢复历史检索记录时省略该对象并说明局限。
 
 ### 怎样选重点与画图
 

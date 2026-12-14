@@ -84,7 +84,7 @@ def exercise(root, p, case, other, mode):
         w.update(
             id="target" if target else "other",
             name="A" if target else "B",
-            status="Test fixture",
+            reading_depth="abstract", status="Test fixture",
             verification="published_verified",
             peer=True,
             venue_type="journal",
@@ -95,7 +95,7 @@ def exercise(root, p, case, other, mode):
             inst="Fixture institution" if target else "",
             country="BR" if target else "",
             location=dict(basis="Fixture byline" if target else "No site in fixture",
-                          url="https://example.org/byline" if target else "", checked="2026-12-01"),
+                          url="https://example.org/byline", checked="2026-12-01"),
             contrib="Synthetic workflow test",
             note="",
         )
@@ -192,9 +192,19 @@ def exercise(root, p, case, other, mode):
     cli("request", "--offline")
     requested = {r["work"] for r in read(p / "out/fulltext/requests.json")}
     checks["requests"] = requested == expected
+    if not (p / "fulltext_requests.json").exists():
+        save(p / "fulltext_requests.json", [
+            dict(work=k, question="Which sites contributed to the sample?" if k == "target"
+                 else "Which comparisons used the same reference group?") for k in sorted(requested)])
     cli("build", "--offline", "--strict", "--no-map")
+    cli("verify-report", "--offline")
     out = p / "out"
     html = (out / "survey.html").read_text(encoding="utf-8")
+    embedded, _ = json.JSONDecoder().raw_decode(html.split("\nconst DATA=", 1)[1])
+    checks["delivery"] = (
+        embedded["analysis"]["flow"] == read(out / "flow.json")
+        and [r for r in embedded["requests"] if not r["open_url"]] == read(out / "fulltext/requests.json")
+    )
     checks["guide"] = "Synthetic comparison" in html if mode != "quick" else "g-content" in html
     bib = (out / "references.bib").read_text(encoding="utf-8")
     exported = (out / "references.ris").read_text(encoding="utf-8")

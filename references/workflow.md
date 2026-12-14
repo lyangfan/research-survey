@@ -41,6 +41,7 @@ python survey.py audit survey-data --strict
 python survey.py reconcile survey-data --strict
 python survey.py check survey-data --strict
 python survey.py build survey-data --strict
+python survey.py verify-report survey-data --offline
 ```
 
 `run` 依次执行 `search`、`merge`、`analyze`。有某一步需要修改时可单独运行。`verify` 核对事先写好的必收清单，保留失败项，复查不匹配的 DOI。若暂未整理清单，可以先探索候选，但不能将事后编写的清单当成独立评测集。
@@ -73,7 +74,7 @@ python survey.py build survey-data --strict
 - 同一来源串行，不同来源最多三个并行。`--rounds 0..3` 默认关闭自动扩展。每次额外轮次最多五项检索，优先使用已有池中通过必收清单核对、计划内标识匹配或筛选通过的记录，跳过已排除项。无匹配时要求题名包含完整主题或命中每个概念组。再从中挑选术语、引文种子和 PubMed 作者或机构。成功追加的查询保存在计划中。失败的扩展批次单独存入 `out/failed-expansions/`，命令返回非零。可重试或改用其他来源，不带 `--rounds` 重跑原计划，并在 `review.followup` 说明处理。重复调用可继续，单轮无新身份或发现请求失败时停止。运行后检查 `out/suggestions.json`，针对薄弱方向补检。自动扩展是探索，饱和度由审定的相关文献判定。
 - `.survey/queries` 保存候选与逐条状态，`.survey/pages` 缓存已完成的 GET。`search` 跳过完整且内容指纹一致的输出，重试失败的查询。使用 `--refresh` 开新一轮，避免复用旧页面。`partial/failed` 返回 2，必须在报告中披露。`merge --allow-partial` 只供探索。审计拒绝不完整结果。`empty` 是已完成且零命中，未知来源的空文件不算有效轮次。
 - `audit` 自动生成 `out/recall.md`、`recall.tsv`、`saturation.md` 和 `coverage.md`，各自需要已核实清单、筛选表、成稿。人工补入的候选不能计为独立检索命中。连续两轮有效检索各自新增比例低于 5% 且至少有 5 篇相关论文才标记饱和。重复文件、缺失文件和失败轮次中断连续计数。
-- 再次合并会保留原表并把按 ID 继承决策的新表写入 `screening.next.csv`。核对后替换原表或传入 `--screened screening.next.csv`。`include` 填 1、0、空白分别表示纳入、排除、待审。检查 `out/flow.json` 的未审记录与缺少排除理由的记录，确认计数后可写入 `analysis.json` 的 `flow`。样本展示与全量检索分开说明。
+- 再次合并会保留原表并把按 ID 继承决策的新表写入 `screening.next.csv`。核对后替换原表或传入 `--screened screening.next.csv`。`include` 填 1、0、空白分别表示纳入、排除、待审。检查 `out/flow.json` 的未审记录与缺少排除理由的记录，构建时自动写入页面。样本展示与全量检索分开说明。`audit`、`reconcile`、`check`、`build` 和 `verify-report` 应使用同一张筛选表。详见[筛选与版本复核](review.md#筛选与版本复核)。
 - 每次网络调用使用底层脚本的限速、重试和日志。`SURVEY_HTTP_DEADLINE` 可设单次请求重试预算（秒）。不要提交缓存、全文或敏感项目内容。
 
 ## 本地资料、语义检索与阅读

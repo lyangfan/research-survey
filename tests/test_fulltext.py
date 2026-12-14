@@ -53,6 +53,54 @@ class Handoff(unittest.TestCase):
         with self.assertRaises(ValueError):
             fulltext.requested(self.works, analysis, [dict(work="co-scientist", open_url="file:///test")])
 
+    def test_approval_and_delivery_readback(self):
+        config = self.p/"fulltext_requests.json"
+        original = config.read_bytes()
+        config.unlink()
+        self.cli("request")
+        self.assertIn("draft queue", self.cli("check", "--strict", code=1))
+        self.assertIn("draft queue", self.cli("build", "--strict", code=1))
+        config.write_bytes(original)
+        self.cli("build", "--strict")
+        self.cli("verify-report")
+        out = self.p/"out"
+        page = out/"survey.html"
+        rows = survey.read(out/"fulltext/requests.json")
+        data, _ = json.JSONDecoder().raw_decode(page.read_text(encoding="utf-8").split("\nconst DATA=", 1)[1])
+        self.assertEqual([r for r in data["requests"] if not r["open_url"]], rows)
+        for path, token in [(page, "HTML.requests"), (out/"fulltext/requests.csv", "requests.csv"),
+                            (out/"fulltext/requests.json", "requests.json"),
+                            (out/"fulltext/sources.json", "sources.json"), (out/"geography.json", "geography.json")]:
+            with self.subTest(path=path):
+                before = path.read_bytes()
+                if path == page:
+                    poisoned = before.replace(rows[0]["question"].encode(), b"Different question")
+                else:
+                    poisoned = before + b" "
+                self.assertNotEqual(before, poisoned)
+                path.write_bytes(poisoned)
+                self.assertIn(token, self.cli("verify-report", code=1))
+                self.assertEqual(path.read_bytes(), poisoned)
+                path.write_bytes(before)
+        survey.save(config, [])
+        self.assertIn("HTML.requests", self.cli("verify-report", code=1))
+        self.cli("build", "--strict")
+        self.cli("verify-report")
+        for name in ("requests", "sources", "deferred"):
+            self.assertEqual(survey.read(out/("fulltext/"+name+".json")), [])
+        self.assertEqual(len((out/"fulltext/requests.csv").read_text(encoding="utf-8-sig").splitlines()), 1)
+
+    def test_question_and_repeated_questions(self):
+        config = self.p/"fulltext_requests.json"
+        rows = survey.read(config)
+        rows[0]["force_request"] = True
+        rows[0]["question"] = rows[1]["question"]
+        survey.save(config, rows)
+        self.assertIn("duplicates", self.cli("check", "--strict", code=1))
+        rows[0].pop("question")
+        survey.save(config, rows)
+        self.assertIn("specific question", self.cli("check", "--strict", code=1))
+
     def test_wrong_edition_or_reference_is_not_a_match(self):
         w = self.articles["co-scientist"]
         self.assertEqual(fulltext.identify(w["title"]+"\nDOI:"+w["doi"], self.works),w["id"])
@@ -105,6 +153,54 @@ class Handoff(unittest.TestCase):
         self.assertIn("chart",affected["evidence"][1])
         self.assertEqual(revised["claims"][0], analysis["claims"][0])
 
+    def test_revision_rechecks_excluded_notice_without_overwriting_the_original(self):
+        import csv
+        from common import dedup_key
+        source = dict(url="https://example.org/notice", checked="2026-01-01", note="Affiliation only")
+        review = dict(resources={})
+        for w in self.works:
+            w.update(reading_depth="full_text", location=dict(basis="Fixture byline", **source))
+            if w["verification"] == "preprint":
+                w["version_check"] = source
+            review["resources"][w["id"]] = dict(status="na", note="Fixture")
+        survey.save(self.p/"works.json", self.works)
+        survey.save(self.p/"review.json", review)
+        notice = dict(title="Erratum: "+self.articles["co-scientist"]["title"], doi="10.1234/notice")
+        records = self.works+[notice]
+        survey.write_jsonl(self.p/"candidates.jsonl", records)
+        with (self.p/"screening.csv").open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["key", "include", "reason"])
+            for row in records:
+                writer.writerow([dedup_key(row), int(row is not notice), "Notice" if row is notice else ""])
+        self.cli("reconcile")
+        change, = survey.read(self.p/"out/reconciliation.json")["changes"]
+        decision = dict(source, effect="unchanged", fingerprint=change["fingerprint"])
+        review["changes"] = {change["work"]: {change["key"]: decision}}
+        survey.save(self.p/"review.json", review)
+        self.cli("build", "--strict")
+        self.cli("verify-report")
+        flow = self.p/"out/flow.json"
+        survey.save(flow, {"included": 0})
+        self.assertIn("flow.json", self.cli("verify-report", code=1))
+        self.cli("reconcile", "--strict")
+        self.cli("verify-report")
+        _, checked = self.receive_mock("co-scientist")
+        self.assertIn("edition_reviews", self.cli("revise", "--review", checked, code=1))
+        draft = survey.read(next(self.private.glob("notices-*.json")))
+        revised, = draft["changes"]
+        self.assertNotEqual(revised["fingerprint"], change["fingerprint"])
+        decision["fingerprint"] = revised["fingerprint"]
+        form = survey.read(checked)
+        form["edition_reviews"] = review["changes"]
+        survey.save(checked, form)
+        self.cli("revise", "--review", checked)
+        self.assertNotEqual(survey.read(self.p/"review.json"), review)
+        latest = self.p/"out/revisions"/survey.read(self.private/"state.json")["latest"]
+        self.assertEqual(survey.read(latest/"review.json"), review)
+        self.assertEqual(survey.read(latest/"out/flow.json"), survey.read(flow))
+        self.assertFalse((latest/"candidates.jsonl").exists())
+
     def test_cumulative_revisions(self):
         self.cli("build","--strict")
         original = (self.p/"out/survey.html").read_bytes()
@@ -128,6 +224,8 @@ class Handoff(unittest.TestCase):
         self.assertEqual((first_dir/"survey.html").read_bytes(),first)
         self.assertEqual((self.p/"out/survey.html").read_bytes(),original)
         self.assertFalse(survey.read(latest/"fulltext_requests.json"))
+        self.assertEqual({w["id"] for w in survey.read(latest/"works.json")
+                          if w.get("reading_depth") == "excerpt"}, {"co-scientist", "crest"})
         self.assertEqual((self.p/"analysis.json").read_bytes(), self.baseline)
 
     def test_anchor_and_state(self):

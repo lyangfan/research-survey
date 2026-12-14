@@ -162,6 +162,9 @@ def absorb(j, p, how):
         j["preprint_server"] = first["server"]
     if len(lst) > 1:
         j["preprint_dois"] = list(dict.fromkeys(x["doi"] for x in lst if x["doi"]))
+    for alert in p.get("review_alerts") or []:
+        if alert not in j.setdefault("review_alerts", []):
+            j["review_alerts"].append(alert)
     for k, v in p.items():  # fill gaps (authors, abstract, affiliations, arXiv ID …), never the identity fields
         if k not in PREPRINT_ONLY and not k.startswith("_") and v and not j.get(k):
             j[k] = v

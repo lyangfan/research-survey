@@ -15,6 +15,7 @@ from retrieval import inspect_retrieval, write_limits
 from discovery import target_queries, validate_boolean
 from publications import web_url, work_id
 from geography import geography, write_geography
+from integrity import check_integrity, has_signal
 
 STATUSES = {"public", "partial", "restricted", "unavailable", "unknown", "na"}
 GITHUB = re.compile(r'(?i)\b(?:www\.)?github\.com/([\w.-]+/[\w.-]+)')
@@ -62,20 +63,21 @@ def canonical(url):
     return github(url) or url.rstrip("/")
 
 
-def reconcile(root, works, repos):
+def reconcile(root, works, repos, screened="screening.csv", search_root=None):
     root = Path(root)
+    search = Path(search_root) if search_root else root
     meta = load(root/"meta.json", {})
     plan = load(root/"plan.json", {})
     review = load(root/"review.json", {})
-    index = root/"forward-index.json"
+    index = search/"forward-index.json"
     active = bool(meta.get("review_required") or plan.get("targets") or (root/"review.json").exists() or index.is_file())
     if not isinstance(review, dict):
         raise ValueError("review.json must be an object")
     ids = {work_id(w): w for w in works}
     targets = review.get("targets", {})
     resources = review.get("resources", {})
-    sources = load(root/"source_files.json", {})
-    texts = load(root/"fulltext.json", {})
+    sources = load(search/"source_files.json", {})
+    texts = load(search/"fulltext.json", {})
     if not all(isinstance(d, dict) for d in (targets, resources, texts, sources)):
         raise ValueError("review targets/resources and source maps must be objects")
     result = dict(active=active, issues=[], warnings=[], targets=[], works=[], followup=review.get("followup", ""))
@@ -104,9 +106,15 @@ def reconcile(root, works, repos):
         for q in plan.get("queries", []):
             if not q.get("field"):
                 validate_boolean(q.get("source"), q.get("query", ""))
-    candidate_file = root/"candidates.jsonl"
+    candidate_file = search/"candidates.jsonl"
     candidates = read_records(candidate_file) if candidate_file.exists() else []
-    limits, report = inspect_retrieval(root, plan, review, candidates)
+    raw_signals = []
+
+    def observe(record):
+        if has_signal(record):
+            raw_signals.append(record)
+
+    limits, report = inspect_retrieval(search, plan, review, candidates, observe=observe)
     result["retrieval"] = limits
     if report is not None:
         result["citation_index"] = report
@@ -137,6 +145,13 @@ def reconcile(root, works, repos):
         else:
             warning = "Retrieval gaps prevent a saturation claim for " + ("all directions" if "*" in limits["blocked"] else scope) + "."
         result["followup"] = " ".join(filter(None, [result["followup"], warning, *notes]))
+    if works:
+        from fulltext import request_issues
+        analysis = load(root/"analysis.json", {})
+        result["issues"].extend(request_issues(root, works, analysis))
+        check_integrity(search, screened, meta, review, works, candidates, analysis, result, raw_signals)
+        if result["changes"] or (search/screened).is_file() or plan.get("queries"):
+            result["active"] = active = True
     known = {k for w in works + candidates for k in aliases(w)}
     abstracts = {}
     for row in candidates:
@@ -217,8 +232,8 @@ def reconcile(root, works, repos):
         if not isinstance(files, list):
             raise ValueError(f"{ident}: source_files expects paths")
         for fn in files + ([texts[ident]] if ident in texts else []):
-            path = (root/fn).resolve()
-            if root.resolve() not in path.parents or path.suffix.lower() not in (".txt", ".md", ".html", ".xml"):
+            path = (search/fn).resolve()
+            if search.resolve() not in path.parents or path.suffix.lower() not in (".txt", ".md", ".html", ".xml"):
                 raise ValueError(f"{ident}: unsafe source file")
             if not path.is_file():
                 issue(f"{ident}: missing source file")
@@ -230,13 +245,15 @@ def reconcile(root, works, repos):
         if missing:
             issue(f"{ident}: review {len(missing)} unaccounted resource links")
         result["works"].append(dict(work=ident, name=w.get("name", ""), status=status, note=note,
+                                    reading_depth=w.get("reading_depth", ""), source=entry.get("url", ""),
+                                    checked=entry.get("checked", ""),
                                     links=public, unreviewed=missing, scanned=len(files)+int(ident in texts),
                                     doi_leads=sorted(citations)))
-    if any((root/"out"/"failed-expansions").glob("*.json")):
+    if any((search/"out"/"failed-expansions").glob("*.json")):
         warn("Past expansion failed. Review out/failed-expansions.")
         if active and not label(result["followup"]):
             issue("Explain the failed expansion and recovery in review.followup")
-    saturation = root/"out"/"saturation.md"
+    saturation = search/"out"/"saturation.md"
     if saturation.is_file() and "NOT saturated" in saturation.read_text(encoding="utf-8"):
         warn("Unsaturated directions: see out/saturation.md")
         if active and not label(result["followup"]):
@@ -248,6 +265,8 @@ def write_report(root, result):
     out = Path(root)/"out"
     out.mkdir(exist_ok=True)
     (out/"reconciliation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    if "flow" in result:
+        (out/"flow.json").write_text(json.dumps(result["flow"], indent=2)+"\n", encoding="utf-8")
     write_geography(root, result["geography"])
     write_limits(Path(root), result["retrieval"])
     if "citation_index" in result:
@@ -257,11 +276,12 @@ def write_report(root, result):
               f"({report['with_title']}/{report['shared']} multi-seed). See out/citation-gaps.json")
     with (out/"resource-ledger.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["work", "name", "status", "note", "role", "url", "in_repository_table", "reason"])
+        writer.writerow(["work", "name", "status", "note", "role", "url", "in_repository_table", "reason",
+                         "reading_depth", "resource_source", "checked"])
         for w in result["works"]:
             for r in w["links"] or [{}]:
                 values = [w["work"], w["name"], w["status"], w["note"], r.get("role", ""), r.get("url", ""),
-                          r.get("listed", ""), r.get("reason", "")]
+                          r.get("listed", ""), r.get("reason", ""), w["reading_depth"], w["source"], w["checked"]]
                 writer.writerow(["'"+str(v) if str(v).lstrip().startswith(("=", "+", "-", "@")) else v for v in values])
     print(f"[review] {len(result['targets'])} names, {len(result['works'])} works, "
           f"{len(result['issues'])} unresolved checks. See out/reconciliation.json")

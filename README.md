@@ -59,6 +59,7 @@ python survey.py audit my-survey
 python survey.py audit my-survey --strict
 python survey.py reconcile my-survey --strict
 python survey.py build my-survey --strict
+python survey.py verify-report my-survey --offline
 ```
 
 [完整流程与检索计划](references/workflow.md) · [数据格式](references/data-schema.md) · [质量检查](references/quality-checklist.md) · [评测样本](benchmarks/)
@@ -66,6 +67,7 @@ python survey.py build my-survey --strict
 - **按目的选择模式**。`quick`、`standard`、`deep`、`methods`、`discovery`、`update` 分别适用于快速了解、常规综述、深入阅读、方法选择、寻找研究问题与更新。默认没有时间限制。
 - **从不同入口发现文献**。支持多库检索、概念扩展、引文追踪、仓库与门户线索、Zotero 导出的 CSL JSON 和 RIS。查询可断点续跑，异常或降级结果单独标记。标题与摘要可用 TF-IDF 或自备向量排序。
 - **保留判断依据**。首发日期和正式引用年份分别记录。每条发现可关联多篇证据，争议同时列出支持与质疑。严格模式检查来源、定位、状态和引用关系。原文解读和纳入决定仍需核查。
+- **核对交付物**。按[筛选与版本复核](references/review.md#筛选与版本复核)处理排除记录中的更正、撤稿和版本线索，逐篇记录阅读层级与核查来源。`verify-report` 离线回读报告数据、审计表和已确认的补读文件，发现差异时返回非零，保留原件。
 - **复查结果**。`audit` 按来源和方向检查覆盖与连续检索轮次。`update` 将新候选、元数据变化和受影响的结论写入独立审阅页，保留已审定报告。`benchmark` 可使用独立标注集评测。
 
 已有数据目录可以直接执行 `python survey.py analyze 目录` 或 `python survey.py build 目录`。参照[示例](examples/agent-science-mini/)补齐核查状态、引用年份和证据后再使用 `--strict`。如需重跑检索或更新，请根据当时的检索记录补建 `plan.json`。

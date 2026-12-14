@@ -222,6 +222,13 @@ if(flow){
  const labels={retrieved:tr('检索','Retrieved'),unique:tr('去重后','Unique'),screened:tr('筛选','Screened'),excluded:tr('排除','Excluded'),included:tr('纳入','Included')};
  $('scope-body').insertAdjacentHTML('beforeend',`<div class="flow" lang="${en?'en':'zh'}">${Object.keys(labels).filter(k=>flow[k]!=null).map(k=>`<div>${labels[k]}<b>${esc(flow[k])}</b></div>`).join('')}</div>`)
 }
+const depthNames={...level,excerpt:tr('全文节选','Excerpts')};
+if(DATA.review){
+ const {batches,reading,selection}=DATA.review;
+ const counts=Object.entries(reading||{}).map(([key,n])=>esc(depthNames[key]||tr('未记录','Unrecorded'))+' '+esc(n));
+ const details=[batches?tr('检索批次','Search batches')+' '+esc(batches):'',counts.length?tr('阅读层级','Reading depth')+'　'+counts.join(' · '):'',esc(selection||'')];
+ $('scope-body').insertAdjacentHTML('beforeend',details.filter(Boolean).map(s=>`<p>${s}</p>`).join(''));
+}
 function external(url,label){
  return url?`<a href="${safeUrl(url)}" rel="noopener" target="_blank">${esc(label)} ↗</a>`:'';
 }
@@ -239,7 +246,11 @@ function showWork(w){
   ${stance[e.stance||'support']} · ${level[e.level]} · ${external(e.url||w.url,e.locator)}</div>`));
  $('detail').innerHTML=`<div class="byline">${documentDates?tr('材料','RECORD'):tr('文献','WORK')} / ${w.refNumber} &nbsp; · &nbsp; ${esc(w.name)}</div><h2>${esc(workLabel(w))}</h2>
  <div class="ref-link">${external(w.url,tr('原文','Source'))} ${external(w.verification_url,tr('核查来源','Verification'))} ${external(w.preprint_url,tr('预印本','Preprint'))}</div>
- ${availability(w)}${notes.join('')}<dl><dt>${tr('国家和地区','Region')}</dt>
+ ${(w.changes||[]).map(change=>`<div class="evidence-note"><b>${external(change.url,tr('版本核查','Edition review'))}</b> · ${esc(change.checked)}<p>${esc(change.note)}</p></div>`).join('')}
+ ${availability(w)}${notes.join('')}<dl>
+ ${depthNames[w.reading_depth]?`<dt>${tr('阅读层级','Reading depth')}</dt><dd>${esc(depthNames[w.reading_depth])}</dd>`:''}
+ ${w.version_check?`<dt>${tr('发表核查','Publication check')}</dt><dd>${external(w.version_check.url,w.version_check.checked)} ${esc(w.version_check.note)}</dd>`:''}
+ <dt>${tr('国家和地区','Region')}</dt>
  <dd>${esc(geoLabel(w.country))} ${esc(w.location?.basis)} ${esc(w.location?.checked)} ${geoEvidence(w)}</dd>
  ${attributes.filter(([k])=>w[k]).map(([k,z,a])=>`<dt>${tr(z,a)}</dt><dd>${showValue(w[k])}</dd>`).join('')}</dl>
  <div class="tools">${workActions(w,false)}</div>`;
@@ -440,9 +451,7 @@ if(DATA.requests?.length){
    }
  });
  $('request-download').onclick=()=>{
-   const fields=['title','doi','resolver','url','open_url','preprint','question','affects','work'];
-   const cell=x=>'"'+String(x??'').replace(/^(\s*[=+\-@])/,"'$1").replaceAll('"','""')+'"';
-   const csv=[fields.join(','),...ask.map(r=>fields.map(k=>cell(r[k])).join(','))].join('\r\n');
+   const csv=DATA.requestCSV;
    const a=document.createElement('a');a.download='fulltext-requests.csv';
    a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);

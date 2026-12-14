@@ -372,7 +372,7 @@ def analyze(p, plan, args):
             entry["passages"] = passages(source.read_text(encoding="utf-8"),query)
             entry["local_source"] = filename
     save(p/"out"/"reading-list.json", review)
-    write_report(p, reconcile(p, works, read(p/"repos.json", [])))
+    write_report(p, reconcile(p, works, read(p/"repos.json", []), args.screened))
     print("Wrote ranking, suggested follow-up searches and reading list. Review evidence before drafting claims.")
 
 
@@ -466,7 +466,7 @@ def comparisons(p, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
-                                         "build", "update", "benchmark", "audit", "run", "reconcile", "comparisons",
+                                         "build", "verify-report", "update", "benchmark", "audit", "run", "reconcile", "comparisons",
                                          "request", "receive", "revise"])
     parser.add_argument("project", type=Path)
     parser.add_argument("--probe", choices=SOURCES, default="openalex", help="comparisons: literature provider")
@@ -503,13 +503,17 @@ def main():
     if cmd == "comparisons":
         return comparisons(p, args)
     if cmd == "reconcile":
-        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
+        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []), args.screened)
         write_report(p, result)
         return int(bool(result["issues"]) and args.strict)
     if cmd == "benchmark":
         return invoke(p, "benchmark", ".", args.gold.resolve() if args.gold else "gold.json", args.dataset)
-    if cmd in ("check", "build"):
-        opts = ["--strict"] if args.strict else []
+    if cmd in ("check", "build", "verify-report"):
+        opts = ["--screened", str(args.screened)]
+        if args.strict or cmd == "verify-report":
+            opts.append("--strict")
+        if cmd == "verify-report":
+            opts.append("--verify-report")
         if args.offline:
             opts.append("--no-download")
         if args.no_map:
@@ -543,7 +547,7 @@ def main():
             flow = screening_flow(p, args.screened, pools(p, plan))
             if not flow or flow["pending"] or flow["unexplained"]:
                 raise ValueError("Complete screening and exclusions for the current pool before strict audit")
-        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
+        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []), args.screened)
         write_report(p, result)
         return int(bool(result["issues"]) and args.strict)
     if cmd in ("search", "run"):

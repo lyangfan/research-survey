@@ -540,7 +540,8 @@ def esc(s):
     return html.escape(str(s or ""), quote=True)
 
 
-def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=False, no_map=False):
+def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=False, no_map=False,
+           verify_report=False, screened="screening.csv", search_root=None):
     errors.clear()
     warnings.clear()
     meta = load(d, "meta.json", None)
@@ -553,13 +554,17 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     events = load(d, "timeline.json", [])
     portals = load(d, "portals.json", []) if os.path.exists(os.path.join(d, "portals.json")) else []
     analysis = load(d, "analysis.json", {}) if os.path.isfile(os.path.join(d, "analysis.json")) else {}
+    from fulltext import report_queue, list_requests, request_csv, uploads
+    if verify_report:
+        strict = True
+    # Receipts refer to the source records before date normalization.
+    original_works = [dict(w) for w in works]
     check_publications(works, meta, err, warn, strict)
     check_analysis(analysis, works, err, warn, strict)
-    from fulltext import report_requests
-    requests = []
+    requests, pending = [], 0
     if not errors:
         try:
-            requests = report_requests(d, works, analysis)
+            requests, pending = report_queue(d, original_works, analysis)
         except ValueError as exc:
             err(f"fulltext_requests.json: {exc}")
     if strict and not works:
@@ -577,14 +582,14 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     if not errors:
         from reconcile import reconcile, write_report
         try:
-            review = reconcile(Path(d), works, repos)
-            if review["active"]:
+            review = reconcile(Path(d), original_works, repos, screened, search_root)
+            if review["active"] and not verify_report:
                 write_report(d, review)
-            else:
+            elif not review["active"] and not verify_report:
                 from geography import write_geography
                 write_geography(d, review["geography"])
                 warn("Legacy project without per-work resource review. Run survey.py reconcile.")
-            checks = review if review["active"] else review["geography"]
+            checks = review
             for problem in checks["issues"]:
                 (err if strict else warn)(problem)
             for problem in checks["warnings"]:
@@ -614,12 +619,18 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
         return
     if review["active"]:
         data["review"] = dict(targets=review["targets"], followup=review["followup"],
-                              issues=len(review["issues"]))
+                              issues=len(review["issues"]), reading=review.get("reading", {}),
+                              selection=review.get("selection_note", ""),
+                              batches=len(review["retrieval"]["batches"]))
         for w, row in zip(data["works"], review["works"]):
-            w["availability"] = {k: row[k] for k in ("status", "note", "links")}
+            w["availability"] = {k: row[k] for k in ("status", "note", "links", "source", "checked")}
+            w["changes"] = [c["decision"] for c in review.get("changes", [])
+                            if c["work"] == w["id"] and c.get("decision", {}).get("effect") not in (None, "unrelated")]
 
-    data["analysis"] = analysis
+    data["analysis"] = dict(analysis, flow=review["flow"]) if "flow" in review else analysis
     data["requests"] = requests
+    if requests:
+        data["requestCSV"] = request_csv(uploads(requests))
     data["checkDate"] = meta.get("check_date") or ""
     data["lang"] = lang
     mp = meta.get("map", {})
@@ -643,6 +654,15 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
         if "footer" not in meta.get("labels", {}):
             L["footer"] = ("Sources checked {check}. Refer to the original records when citing."
                            if lang == "en" else "资料核查日期为 {check}。引用时请核对原始记录。")
+
+    if verify_report:
+        from delivery import verify_delivery
+        try:
+            verify_delivery(Path(d), out, data, review, requests, pending)
+        except (ValueError, OSError) as exc:
+            sys.exit(f"[verify-report] {exc}")
+        print("[verify-report] HTML data and audit files agree")
+        return
 
     def narrative(name):
         p = os.path.join(d, "narrative", name + ".html")
@@ -696,6 +716,8 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
                 .replace("/*DATA*/", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     Path(out).write_text(outh, encoding="utf-8")
+    if (Path(d)/"fulltext_requests.json").is_file():
+        list_requests(Path(d), requests, pending, destination=Path(out).parent/"fulltext", quiet=True)
     print(f"[build] works={len(works)} teams={len(teams)} repos={len(data['repos'])} events={len(events)} portals={len(portals)} "
           f"refs={len(data['refs'])} -> {out} ({len(outh)/1e6:.2f} MB)")
 
@@ -712,10 +734,13 @@ if __name__ == "__main__":
     ap.add_argument("--check", action="store_true", help="validate data only")
     ap.add_argument("--world", help="GeoJSON path (default: Natural Earth 110m, downloaded & cached)")
     ap.add_argument("--echarts", help="path to echarts.min.js (default: scripts/vendor/echarts.min.js)")
+    ap.add_argument("--verify-report", action="store_true", help="compare existing output without writing")
+    ap.add_argument("--screened", default="screening.csv")
+    ap.add_argument("--search-root", help="parent search project for a full-text revision")
     ap.add_argument("--no-download", action="store_true")
     ap.add_argument("--strict", action="store_true", help="validate verification and evidence before publication")
     ap.add_argument("--no-map", action="store_true", help="omit world map and skip GeoJSON download")
     a = ap.parse_args()
     if not a.check and not a.out:
         a.out = os.path.join(a.data_dir, "survey.html")
-    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download, a.strict, a.no_map)
+    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download, a.strict, a.no_map, a.verify_report, a.screened, a.search_root)
