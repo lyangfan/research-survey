@@ -157,13 +157,15 @@ python scripts/screenshot.py out/my-survey.html --outdir out/screens
 | 文件 | 每条记录的关键字段 |
 |---|---|
 | `meta.json` | `title`、`check_date`、`time_range`（可选，仅用户指定时间范围时填写）、`directions[{key,name,en,short,color,summary,challenges,guide, repo_expected, no_repo_reason, resources}]`（湿实验等无代码方向设 `repo_expected: false`）、`phases`、`event_categories`、`map{resolution,merge}`、`extra_refs` |
-| `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（主方向里程碑）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
+| `works.json` | `name`（简称，不是标题切片）、`title`（表内显示的完整标题）、`dirs[]`（首个为主方向）、`primary_dir`（可选）、`featured`（主方向里程碑）、`found_via`（检索来源策略）、`inst`、`country`（ISO2）、`location`（归属依据）、`date`（首次公开日期）、`status`、`peer`、`venue_type`、`authors`（全部作者）、`corporate_author`、`doi`、`preprint_doi`/`preprint_date`、`arxiv`、`url`、`contrib`、`checked` |
 | `analysis.json` | `claims`、`debates`、`gaps` 与对应的证据列表，选填 `flow`，用 [`focus` 和 `chart`](references/data-schema.md#怎样选重点与画图)选出重点并展示可比数据，使用 `works[].id` 引用每篇工作 |
-| `teams.json` | `name`、`country`、`region`、`type`、`dirs[]`、`works`、`progress`(1–4)、`ach` |
+| `teams.json` | `name`、`country`、`location`、`work_ids`、`region`、`type`、`dirs[]`、`works`、`progress`(1–4)、`ach` |
 | `timeline.json` | `date`、`phase`、`cat`、`title`、`desc`、`url` |
 | `repos.json` | 手写 `repo`、`cat`、`dirs`（可选）、`what`、`arch`、`run`、`deps`、`lim`、`license_note`、`stable`；抓取 `stars`、`forks`、`license`、`last_commit`、`release`、`archived` |
 | `portals.json`（可选） | `name`、`url`、`kind`、`org`、`scope`、`access`；`check_urls.py --write` 写入 `url_status`、`url_checked` |
 | `narrative/*.html` | `summary`、`scope`、`challenges`、`caveats` 四段 HTML |
+
+地区分布按全部收录工作统计，未知项单列，团队案例独立展示。新项目按[地区与团队口径](references/taxonomy-and-teams.md)填写 `meta.location_policy` 和逐项依据。用 `out/geography.json` 核对总数，用 `out/affiliations.csv` 回查作品和团队来源。
 
 ## 文献检索数据源一览（详见 [references/literature-search.md](references/literature-search.md)）
 

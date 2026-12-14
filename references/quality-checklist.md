@@ -5,7 +5,8 @@
 - [ ] 每条 work 都有 `url`、`status`、`peer`、`checked`；随机抽 10% 重新打开链接核对标题/作者/日期/venue。
 - [ ] 所有“已录用/发表”都查过官方渠道（出版社 DOI、会议论文集、DBLP、OpenReview）；仅作者自述的已标注。
 - [ ] 公司博客、新闻、融资与估值数字都写明“公司自报 / 据某媒体报道”。
-- [ ] 机构未核实的条目 `country` 留空，且在注意事项中列出（脚本给的 `country_guess` 只是提示，不能直接当结论）。
+- [ ] 对照 `out/affiliations.csv` 核对责任单位、分支、日期与依据。`country_guess` 只作线索，无法定位时留空地区并说明原因。团队关联逐条查署名。
+- [ ] 核对 `out/geography.json`，地区合计加未定位数等于纳入总数。测试没有案例的地区、未知项和跨方向作品。检查首页、地区条形图、列表、地图与筛选导出是否使用一致口径。
 - [ ] `date` 是首次公开日期（预印本或在线日期），不是纸质刊期；`authors` 是全部作者，没有 “et al.”；联盟作者保留为一个名字。
 - [ ] 已发表的预印本：`doi` 为正式版、`preprint_doi` 为预印本（`merge_dedup.py` 已自动合并；`possible_published` 列里的疑似对已人工确认），`date` 取预印本 **v1** 日期，`peer` 与 `status` 一致（`build.py --check` 会提示预印本 DOI 却标 `peer: true`）。Genome Research 等 `10.1101/gr.…` 期刊 DOI 没有被当成预印本。
 - [ ] 各方向重点可回到原文，关键限制与判断同屏。导读、主方向、交叉项、首发和期刊年份口径一致。
@@ -19,7 +20,7 @@
 - [ ] 资料包保留各策略检索式、种子和来源页面、逐方向召回与饱和度、来源构成、手工补录数量和原因、清单核验失败与修订记录。
 - [ ] 数据门户写进 `portals.json` 并跑过 `check_urls.py`；失效链接写进注意事项（`blocked`——包括出版商的 cookie 重定向循环——不是死链，不要当成失效）。
 - [ ] 时间范围：只在用户明确指定时使用（写进 `meta.time_range` 并用于检索与筛选）；用户没指定时，检索命令没有 `--from/--to/--year` 等日期过滤，也没有按年份排除条目。“范围与方法”写明用户指定的范围或“未设时间限制”。
-- [ ] 计数口径（团队数、代表作数、香港等地区归属）写进“范围与方法”。
+- [ ] 地区口径写入 `location_policy`，在“范围与方法”简述会影响解读的限制。
 - [ ] 湿实验/实验型方向没有硬凑仓库：设了 `repo_expected: false` + `no_repo_reason`，并在 `resources` 里给出数据集、实验方案、数据门户或生物样本库（有链接）；开源板块对它们显示说明而不是空条目。
 - [ ] GitHub 数据有抓取日期；自定义/非商用许可证已写进 `license_note`；成熟但低频更新的工具设了 `stable: true`。
 - [ ] `works.json` 的 `name` 是真正的简称（方法名、冒号前的名字），不是 `title` 的 60 字符切片，也不是停在连字符上的残段（`Toward self`、`The AI co`）。`build.py --check` 对这种硬截打印 `hard-cut` 警告。可用 `python3 scripts/repair_work_names.py surveys/agent-science-bio-drug-2026-10-21/data/works.json --write` 用 `title` 回填。参数是 `works.json` 文件。其他综述换成自己的 `<data_dir>/works.json`，`<data_dir>` 是含这份文件的目录。

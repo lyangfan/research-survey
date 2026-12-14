@@ -12,8 +12,8 @@ For each URL: HEAD with a timeout (redirects followed); if the server rejects HE
   dead      404/410, other 4xx/5xx, DNS failure, connection refused, timeout
 and prints a table; exit code 1 when any URL is dead (use --no-fail to always exit 0).
 
-Sources collected from a data folder: works[].url (+ preprint_url), portals[].url,
-timeline[].url, meta.extra_refs[].url, teams[].url, and repos (https://github.com/<repo>).
+Sources collected from a data folder: works[].url (+ preprint_url, location.url), portals[].url,
+timeline[].url, meta.extra_refs[].url, teams[].url (+ location.url), and repos (https://github.com/<repo>).
 
   python check_urls.py my-survey                         # check everything in the folder
   python check_urls.py my-survey --only portals --write  # store status in portals.json (shown in the HTML)
@@ -99,18 +99,30 @@ def collect(data_dir, only=None):
     """(url, where) pairs from a survey data folder."""
     def load(name, default):
         p = os.path.join(data_dir, name)
-        return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else default
+        if not os.path.exists(p):
+            return default
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
     out = []
+    def location(item, group):
+        loc = item.get("location")
+        if isinstance(loc, dict) and loc.get("url"):
+            out.append((loc["url"], group + "(location): " + str(item.get("name"))))
+
     if only in (None, "works"):
         for w in load("works.json", []):
             out += [(w.get("url"), "works: " + str(w.get("name")))] + ([(w["preprint_url"], "works(preprint): " + str(w.get("name")))] if w.get("preprint_url") else [])
+            location(w, "works")
     if only in (None, "portals"):
         for p in load("portals.json", []):
             out.append((p.get("url"), "portals: " + str(p.get("name"))))
     if only in (None, "timeline"):
         out += [(e.get("url"), "timeline: " + str(e.get("title"))) for e in load("timeline.json", [])]
     if only in (None, "teams"):
-        out += [(t.get("url"), "teams: " + str(t.get("name"))) for t in load("teams.json", []) if t.get("url")]
+        for t in load("teams.json", []):
+            if t.get("url"):
+                out.append((t["url"], "teams: " + str(t.get("name"))))
+            location(t, "teams")
     if only in (None, "refs"):
         out += [(x.get("url"), "extra_refs: " + str(x.get("title"))) for x in load("meta.json", {}).get("extra_refs", [])]
     if only in (None, "repos"):

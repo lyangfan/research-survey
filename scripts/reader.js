@@ -230,7 +230,7 @@ const attributes=[
  ['strengths','优势','Strengths'],['limitations','局限','Limitations'],['use_case','适用场景','Use case'],
  ['conditions','评测条件','Evaluation'],['contrib','主要贡献','Contribution'],['status','发表状态','Status'],
  documentDates?['date','记录日期','Record date']:['date','首次公开','First public'],['published_online','期刊在线','Online'],['journalYear','期刊卷期年','Journal year'],['citationYear','引用年份','Citation year'],['locator','证据位置','Evidence location'],['doi','DOI','DOI'],
- ['inst','主机构','Primary institution'],['affiliations','相关机构','Affiliations'],['authors','作者','Authors'],['found_via','检索来源','Discovery'],
+ ['inst','署名单位','Institution'],['affiliations','相关机构','Affiliations'],['authors','作者','Authors'],['found_via','检索来源','Discovery'],
  ['checked','核查日期','Checked']
 ];
 const showValue=v=>esc(Array.isArray(v)?v.join(' · '):v||'—');
@@ -239,7 +239,9 @@ function showWork(w){
   ${stance[e.stance||'support']} · ${level[e.level]} · ${external(e.url||w.url,e.locator)}</div>`));
  $('detail').innerHTML=`<div class="byline">${documentDates?tr('材料','RECORD'):tr('文献','WORK')} / ${w.refNumber} &nbsp; · &nbsp; ${esc(w.name)}</div><h2>${esc(workLabel(w))}</h2>
  <div class="ref-link">${external(w.url,tr('原文','Source'))} ${external(w.verification_url,tr('核查来源','Verification'))} ${external(w.preprint_url,tr('预印本','Preprint'))}</div>
- ${availability(w)}${notes.join('')}<dl>${attributes.filter(([k])=>w[k]).map(([k,z,a])=>`<dt>${tr(z,a)}</dt><dd>${showValue(w[k])}</dd>`).join('')}</dl>
+ ${availability(w)}${notes.join('')}<dl><dt>${tr('国家和地区','Region')}</dt>
+ <dd>${esc(geoLabel(w.country))} ${esc(w.location?.basis)} ${esc(w.location?.checked)} ${geoEvidence(w)}</dd>
+ ${attributes.filter(([k])=>w[k]).map(([k,z,a])=>`<dt>${tr(z,a)}</dt><dd>${showValue(w[k])}</dd>`).join('')}</dl>
  <div class="tools">${workActions(w,false)}</div>`;
  if(!$('drawer').open)$('drawer').showModal();
  $('drawer').scrollTop=0;
@@ -275,7 +277,7 @@ function updateActions(){
  $('favorites').setAttribute('aria-pressed',String(favoritesOnly));
  $('landmarks').setAttribute('aria-pressed',String(landmarksOnly));
 }
-$('wq').placeholder=tr('搜索简称、标题、作者、DOI、机构、方法…','Search names, titles, authors, DOI, affiliations, methods…');
+$('wq').placeholder=tr('搜索简称、标题、作者、DOI、机构、地区、方法…','Search names, titles, authors, DOI, affiliations, regions, methods…');
 $('wq').setAttribute('aria-label',$('wq').placeholder);
 $('wst').querySelector('option[value="f"]')?.remove();
 button('work-actions','',()=>{favoritesOnly=!favoritesOnly;updateActions();renderW()},'favorites');
@@ -288,9 +290,9 @@ button('work-actions',tr('重置','Reset'),()=>{
 updateActions();
 $('work-actions').insertAdjacentHTML('beforeend',`<select id="format" aria-label="Export"><option value="bib">BibTeX</option><option value="ris">RIS</option><option value="csv">CSV</option></select>`);
 function download(){
- const ext=$('format').value,fields=['name','title','date','published_online','journalYear','citationYear','inst','doi','url','status','authors','contrib','found_via'];
+ const ext=$('format').value,fields=['name','title','date','published_online','journalYear','citationYear','inst','country','location.url','location.basis','location.checked','doi','url','status','authors','contrib','found_via'];
  const cell=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';
- const text=ext==='csv'?'\ufeff'+[fields.join(','),...wsFiltered.map(w=>fields.map(k=>cell(w[k])).join(','))].join('\r\n'):wsFiltered.map(w=>w[ext]).join('\n');
+ const text=ext==='csv'?'\ufeff'+[fields.join(','),...wsFiltered.map(w=>fields.map(k=>cell(k.startsWith('location.')?w.location?.[k.slice(9)]:w[k])).join(','))].join('\r\n'):wsFiltered.map(w=>w[ext]).join('\n');
  const a=document.createElement('a');a.download='research-survey.'+ext;
  a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.click();
  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -306,12 +308,8 @@ function syncDirection(){
  bar.textContent=wDir?tr('当前方向 · ','Direction · ')+DIRS[wDir].name+(primaryOnly?tr('（仅主方向）',' (primary only)'):''):'';
  if(wDir)button('direction-bar',tr('清除','Clear'),()=>filterDir(null));
  // Follow a newly selected direction once. A local override replaces it, never intersects it.
- renderT();renderTL();rDir=RDIRS?wDir:null;renderR(true);
- if(has.map){
-  const counts=rows=>rows.filter(inDir).reduce((out,x)=>{if(x.country)out[x.country]=(out[x.country]||0)+1;return out},{});
-  DATA.cntWork=counts(W);DATA.cntTeam=counts(T);
-  drawMap();drawCty();showCountry(Object.keys(DATA.cntTeam)[0]||Object.keys(DATA.cntWork)[0]||'—')
- }
+ renderGeography(true);renderTL();rDir=RDIRS?wDir:null;renderR(true);
+ if(has.map)refreshMap();
  document.dispatchEvent(new CustomEvent('atlasdirection',{detail:wDir}));drawPeriod();drawGraph();
 }
 const viewNames={

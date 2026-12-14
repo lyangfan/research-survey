@@ -59,6 +59,7 @@ def init(p, args):
     queries = [dict(source=src, query=topic, strategy="kw") for src in default]
     save(p/"plan.json", dict(mode=args.mode, topic=topic, domain=args.domain, queries=queries, targets=[]))
     save(p/"meta.json", dict(title=topic, lang="zh-CN", check_date=today(), review_required=True,
+                             require_location_review=True, location_policy="",
                              directions=[dict(key="MAIN", name=topic, short="Main")]))
     for stem in ("works", "teams", "repos", "timeline", "portals"):
         save(p/(stem+".json"), [])

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Count regions from all included works. Keep unassigned records searchable and team profiles separate, with direct links to works.
+- Add assignment sources, strict checks for new projects and offline location ledgers. Align the map, charts and details with the active direction.
+
 - Derive repository counts and rows from one filter, with search, reset and compact mobile views.
 - Flag missing multi-seed citation titles, propose exact PubMed batches and merge explicit reverse preprint links.
 

@@ -38,9 +38,11 @@
 | `event_categories` | | `{类别名: 颜色}`；未列出的类别自动配色 |
 | `progress_levels` | | 4 个进展等级文案（团队卡片）|
 | `activity_thresholds` | | 默认 `[30,90,365]` 天 |
-| `radar_countries` | | 雷达图对比的国家，默认团队数前三 |
+| `radar_countries` | | 雷达图对比的地区，默认取当前指标和方向下数量前三 |
 | `repo_top_n` | | Stars 图条数，默认 30。旧版 tree_* 配置忽略 |
 | `map` | | `{"resolution":"110m"|"50m","merge":{"TW":"CN"},"drop":["AQ"],"zoom":1.2,"center":[lon,lat],"geojson":"path"}` |
+| `location_policy` | 有地区统计时 | 一句话说明作品归属规则与多地处理，适用于本次样本 |
+| `require_location_review` | | `init` 默认开启。严格模式下开展地区统计须有口径、逐项依据和未知原因 |
 | `country_names` | | 覆盖国家显示名 `{ "HK": "中国香港" }` |
 | `extra_refs` | | `[{title,url,note}]` 额外参考资料（博客、新闻）|
 | `footer` | | 页脚文字 |
@@ -72,8 +74,9 @@
 | `title` | | 原文完整标题。代表作表「工作」列、国家面板里的工作列表、BibTeX 都显示它。非空时页面不显示 `name`。悬停在完整标题上时，若 `name` 与 `title` 不同，提示里带简称。`title` 为空才显示 `name` |
 | `dirs` | ✔ | 方向键列表 `["IDEA","LIT"]`，**第一个为主方向**（柱状图、树图里程碑按主方向计）|
 | `primary_dir` | | 可选，显式指定主方向（覆盖 `dirs` 第一个；不在 `dirs` 里时自动加入并提示）|
-| `inst` | | 机构（第一/主导机构在前，`/` 分隔）；查不到写 `—（未核实）` |
-| `country` | | 第一或主导机构国家代码；未核实留空（不计入地图）|
+| `inst` | | 按统计规则确定的单位名称，未确认时留空。其他参与单位列入 `affiliations` |
+| `country` | | 一个大写 ISO 两位代码。未知留空，单列且不计入已定位数量。内置名称表未收录时用 `meta.country_names` 扩展 |
+| `location` | 有地区统计时 | 归属依据及核查日期，详见下方 |
 | `date` | ✔ | **首次公开日期**：预印本 **v1** 日期优先（`search_biorxiv.py doi` 的 `date`），否则期刊**在线**日期（不是纸质刊期；可用 `search_crossref.py doi` 的 `date_online` 核对）|
 | `status` | ✔ | 发表状态文字，如 `ICLR 2025`、`arXiv 预印本`、`Nature（2025-09-23）` |
 | `peer` | ✔ | 是否同行评审（bool）|
@@ -91,16 +94,34 @@
 | `checked` | 建议 | 核查日期 |
 | `note` / `volume` / `pages` | | 备注 / 卷 / 页码 |
 
+### 归属依据
+
+工作和团队各自填写 `location`。以下为格式示意，正式报告换成实际来源和日期。
+
+```json
+{"country":"BR","inst":"示例研究中心","location":{"url":"https://example.org/record","basis":"责任页第 2 页列出发布机构及所在城市","checked":"2025-11-30"}}
+```
+
+```json
+{"country":"","location":{"basis":"作者同时列出两地机构，无法唯一归属","checked":"2025-11-30"}}
+```
+
+- `basis` 为非空文字，`checked` 为实际日历日期。填报地区时须有 `url`（HTTP 或 HTTPS），作品须有 `inst`。未定位时也可附查过的来源。`work_ids` 只用于团队，填写唯一且存在的工作 ID 数组。
+- 新项目开始填写口径、地区或归属依据后，`--strict` 会检查每项研究和团队的记录。整个项目无地区统计时可省略这些字段。旧项目缺少 `require_location_review` 时兼容原有标注，缺依据的地区会显式提示。迁移时补齐记录并开启核查，旧标签 `stat_teams`、`stat_countries` 改用 `stat_located`、`stat_regions`。
+- `audit`、`reconcile`、`check` 和 `build` 输出 `out/geography.json` 和 `out/affiliations.csv`。`sourced` 表示已填写归属来源，`reported` 表示缺来源的旧标注，`unassigned` 为未定位。程序检查字段和关联，来源的内容及其是否支持归属要由调研者逐项核实。
+
 ## teams.json
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `name` | ✔ | 团队名（实验室/公司/课题组）|
-| `country` | ✔ | 计数国家代码（口径见 `taxonomy-and-teams.md`）|
+| `country` | | 团队实际工作地代码，未知可留空，独立于工作统计 |
+| `location` | 有地区统计时 | 团队自身的归属依据或未定位说明 |
+| `work_ids` | | 经核对的收录工作 ID 列表，用于打开原文详情 |
 | `region` | | 显示用地区（如 `中国（香港）`），缺省用国家中文名 |
 | `type` | ✔ | 高校 / 企业 / 企业研究院 / 创业公司 / 非营利研究机构 / 政府/国家实验室 … |
 | `dirs` | ✔ | 方向键列表 |
-| `works` | | 代表作（字符串或列表）|
+| `works` | | 历史代表作文本（字符串或列表），仅作展示|
 | `progress` | ✔ | 1–4 进展等级 |
 | `ach` | | 主要进展（有来源的事实）|
 | `url` | | 团队主页 |

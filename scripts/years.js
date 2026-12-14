@@ -40,7 +40,15 @@ function drawPeriod(){
 }
 drawPeriod();
 function normSearch(v){return String(v).normalize('NFKC').toLowerCase().replace(/[\s‐‑–—-]+/g,' ').trim()}
+// A full region name selects the assigned region even when it occurs in a co-affiliation.
+const regionQueries=new Map();
+for(const c of Object.keys(DATA.cntWork)){
+ for(const label of [NM(c),...(DATA.regionNames[c]||[])])regionQueries.set(normSearch(label),c);
+}
 function matchWork(w,q){
+ const region=regionQueries.get(normSearch(q));
+ if(region)return w.country===region;
+ if(/^region:[a-z]{2}$/i.test(q))return w.country===q.slice(-2).toUpperCase();
  const fields=[w.name,w.title,w.inst,w.status,w.aliases,w.affiliations,w.venue,w.authors,w.doi,w.preprint_doi,w.preprint_url,w.pmid,w.arxiv,w.datasets,w.method,w.dirs,w.contrib,dl(w.dirs).map(k=>DIRS[k]?.name)];
 
  const terms=String(q).normalize('NFKC').split(/\s+/).map(normSearch).filter(Boolean);

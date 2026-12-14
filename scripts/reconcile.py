@@ -14,6 +14,7 @@ from common import aliases, norm_doi, read_records
 from retrieval import inspect_retrieval, write_limits
 from discovery import target_queries, validate_boolean
 from publications import web_url, work_id
+from geography import geography, write_geography
 
 STATUSES = {"public", "partial", "restricted", "unavailable", "unknown", "na"}
 GITHUB = re.compile(r'(?i)\b(?:www\.)?github\.com/([\w.-]+/[\w.-]+)')
@@ -78,6 +79,10 @@ def reconcile(root, works, repos):
     if not all(isinstance(d, dict) for d in (targets, resources, texts, sources)):
         raise ValueError("review targets/resources and source maps must be objects")
     result = dict(active=active, issues=[], warnings=[], targets=[], works=[], followup=review.get("followup", ""))
+    geo = geography(meta, works, load(root/"teams.json", []))
+    result["geography"] = geo
+    result["issues"].extend(geo["issues"])
+    result["warnings"].extend(geo["warnings"])
     issue = result["issues"].append
     warn = result["warnings"].append
     visible = {str(r[k]).lower() for r in repos if not r.get("exclude") and r.get("stars") is not None
@@ -243,6 +248,7 @@ def write_report(root, result):
     out = Path(root)/"out"
     out.mkdir(exist_ok=True)
     (out/"reconciliation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    write_geography(root, result["geography"])
     write_limits(Path(root), result["retrieval"])
     if "citation_index" in result:
         report = result["citation_index"]

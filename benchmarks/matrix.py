@@ -91,18 +91,29 @@ def exercise(root, p, case, other, mode):
             verification_url=w["url"],
             checked="2026-12-01",
             publication_year=int(w["date"][:4]),
+            # Synthetic locations exercise the same accounting in every field.
+            inst="Fixture institution" if target else "",
+            country="BR" if target else "",
+            location=dict(basis="Fixture byline" if target else "No site in fixture",
+                          url="https://example.org/byline" if target else "", checked="2026-12-01"),
             contrib="Synthetic workflow test",
             note="",
         )
     save(p / "works.json", works)
     meta = read(p / "meta.json")
+    meta["location_policy"] = "One documented institution per record (synthetic)"
+    if mode in ("deep", "methods", "discovery"):
+        save(p / "teams.json", [dict(name="Fixture team", country="KE", dirs=["MAIN"],
+                                     type="Consortium", work_ids=["target"], progress=2,
+                                     location=dict(basis="Fixture directory", checked="2026-12-01",
+                                                   url="https://example.org/team"))])
     if mode != "quick":
         meta["directions"][0]["guide"] = dict(
             tab=case["label"], headline="Synthetic comparison",
             focus=[dict(id="target", lead="Observed", caveat="Limits", steps=["Data", "Result"])],
             path=[["target", "First", "Fixture"], ["other", "Second", "Fixture"]],
         )
-        save(p / "meta.json", meta)
+    save(p / "meta.json", meta)
     save(p / "review.json", dict(
         targets={case["named"]: dict(work="target")},
         resources=dict(target=dict(status="partial", note="Synthetic record",
@@ -113,6 +124,13 @@ def exercise(root, p, case, other, mode):
     cli("audit", "--strict")
     cli("reconcile", "--strict")
     result = read(p / "out/reconciliation.json")
+    geo = read(p / "out/geography.json")
+    checks["geography"] = (
+        geo["work"]["counts"] == {"BR": 1} and geo["work"]["unassigned"] == 1
+        and geo["work"]["sourced"] == 1 and geo["regions_without_profiles"] == ["BR"]
+        and geo["team"]["counts"] == ({"KE": 1} if mode in ("deep", "methods", "discovery") else {})
+        and (p / "out/affiliations.csv").is_file()
+    )
     checks["resources"] = (
         not result["issues"] and len(result["works"]) == 2 and
         result["targets"][0]["title_or_id_hits"] == 1 and

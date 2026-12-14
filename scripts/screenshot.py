@@ -238,7 +238,7 @@ async def main(a):
                         j += 1
                     await loc.evaluate(SET_SCROLL_JS, 0)
             if await pg.evaluate("typeof showCountry==='function' && document.getElementById('map') && !document.getElementById('map').classList.contains('hidden')"):
-                await pg.evaluate("showCountry(Object.keys(DATA.cntTeam)[1]||Object.keys(DATA.cntTeam)[0])")
+                await pg.evaluate("showCountry(Object.keys(DATA.cntWork)[0]||Object.keys(DATA.cntTeam)[0])")
                 await pg.wait_for_timeout(400)
                 for item in await pg.evaluate(WORK_LABEL_JS):
                     if item not in problems:
