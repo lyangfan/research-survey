@@ -22,7 +22,7 @@ from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
 from discovery import followup, link_edges, planned_queries, validate_boolean
 from retrieval import paths, provider_gaps
-from pacing import MODES, DEPTHS, PURPOSES, choices, menu, configure, progress, depth_for
+from pacing import MODES, DEPTHS, PURPOSES, choices, menu, configure, progress, depth_for, selection
 from comparisons import comparison_queries, related_names
 from reconcile import reconcile, write_report
 from merge_dedup import merge
@@ -94,7 +94,8 @@ def init(p, args):
         mode = list(DEPTHS)[int(answer)-1]
     if not mode:
         print(menu(args.lang))
-        print("Waiting for the user's choice. Supply --mode or --minutes.")
+        print("Waiting for the user's choice. Supply --mode or --minutes." if args.lang == "en"
+              else "请先选档位或给出可用时长，使用 --mode 或 --minutes。")
         return 2
     settings = configure(mode, args.purpose, args.minutes)
     if args.defer_failed and (not args.lookup or mode not in ("express","quick")):
@@ -109,6 +110,7 @@ def init(p, args):
             query_args(q, mode)
             if q not in queries:
                 queries.append(q)
+    print(selection(settings, args.lang), flush=True)
     save(p/"plan.json", dict(**settings, topic=topic, domain=args.domain, queries=queries, targets=[]))
     save(p/"meta.json", dict(title=topic, lang="en" if args.lang=="en" else "zh-CN", check_date=today(), review_required=True,
                              require_location_review=True, location_policy="",

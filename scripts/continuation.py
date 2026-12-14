@@ -9,7 +9,7 @@ import tempfile
 from common import dedup_key, read_records
 from discovery import planned_queries
 from fulltext import fingerprint, GROUPS
-from pacing import configure, MODES, DEPTHS, depth_for
+from pacing import configure, MODES, DEPTHS, depth_for, selection
 from retrieval import paths, provider_gaps
 
 
@@ -155,6 +155,7 @@ def expand(root, args):
         raise ValueError("Choose a depth with --mode and a separate --purpose")
     purpose = args.purpose or plan.get("purpose") or (plan.get("mode") if plan.get("mode") not in DEPTHS else None)
     settings = configure(mode, purpose, args.minutes)
+    print(selection(settings, args.lang), flush=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         dest = Path(tmp)/"project"

@@ -49,6 +49,30 @@ class Depth(unittest.TestCase):
         info = json.loads(self.cli("budget",self.p))
         self.assertEqual((info["depth"],info["purpose"],info["minutes"]),("express","methods",8))
 
+    def test_tradeoffs_are_visible_across_interfaces(self):
+        skill = (ROOT/"SKILL.md").read_text(encoding="utf-8").replace("**","")
+        for lang in ("zh", "en"):
+            menu = self.cli("modes","--lang",lang)
+            rows = json.loads(self.cli("modes","--lang",lang,"--json"))
+            self.assertIn("计费" if lang == "zh" else "cost",menu)
+            self.assertIn("HTML",menu)
+            for option in rows:
+                for key in ("best_for","coverage","risk"):
+                    self.assertTrue(option[key])
+                    self.assertIn(option[key],option["tradeoff"])
+                self.assertIn(option["tradeoff"],menu)
+                if lang == "zh":
+                    self.assertIn(option["tradeoff"],skill)
+            self.assertEqual(len({o["risk"] for o in rows}),4)
+            direct = self.cli("init",self.root/lang,"--lang",lang,"--minutes","20")
+            self.assertIn(rows[1]["tradeoff"],direct)
+            self.assertNotIn(rows[0]["tradeoff"],direct)
+            self.assertIn("20",direct)
+        short = self.cli("init",self.p,"--minutes","3")
+        self.assertIn("预算低于",short)
+        changed = self.cli("expand",self.p,"--mode","deep","--lang","en","--to",self.root/"branch")
+        self.assertIn("Paywalls",changed)
+
     def test_time_and_goals_are_orthogonal(self):
         self.assertEqual([depth_for(n) for n in [8,15,30,45,60,120,180,300]],
                          ["express","quick","quick","quick","standard","standard","deep","deep"])

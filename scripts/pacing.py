@@ -18,26 +18,77 @@ LEGACY = {"methods": 250, "discovery": 300, "update": 200}
 MODES = {**{k: v[2] for k, v in DEPTHS.items()}, **LEGACY}
 
 
+# Decision guidance is shown before work starts. Keep the shorter bilingual
+# scope text in DEPTHS stable for verification of previously delivered reports.
+GUIDANCE = {
+    "express": (
+        ("先看是否值得深入", "定向检索，以摘要为主，给出初步判断和优先阅读清单",
+         "可能漏掉经典论文和反例，不能据此说“没人做过”"),
+        ("Decide whether to dig deeper", "Targeted searches and abstracts give you a first answer and a reading list",
+         "Landmark or contrary studies may be missed, so an empty result cannot establish novelty")),
+    "quick": (
+        ("初选研究路线", "多补查一轮，核读关键原文，比较主流方案",
+         "小众路线和失败案例可能遗漏"),
+        ("Shortlist approaches", "Add one focused search round and check key full texts to compare mainstream approaches",
+         "Niche alternatives and unsuccessful attempts may be missed")),
+    "standard": (
+        ("准备综述或开题", "跨库多轮追踪，逐篇读入选摘要，核读核心全文",
+         "其他论文的方法细节可能尚未核实"),
+        ("Prepare a review or proposal", "Search across sources in several rounds and read all included abstracts and core full texts",
+         "Method details in other papers may remain unchecked")),
+    "deep": (
+        ("确定选题或方案前核查风险", "逐篇尝试获取全文，查找反例，核对适用范围和复现条件",
+         "付费全文和未公开数据仍可能限制判断"),
+        ("Check risks before committing", "Seek every included full text and check contrary evidence, applicability and reproducibility",
+         "Paywalls and unavailable data can still prevent verification")),
+}
+
+
 def choices(lang="zh"):
     en = lang == "en"
-    return [dict(mode=k, name=k.title() if en else row[3], minutes=list(row[:2]),
-                 tradeoff=row[5 if en else 4]) for k, row in DEPTHS.items()]
+    stop = ". " if en else "。"
+    result = []
+    for mode, details in DEPTHS.items():
+        lo, hi, _, name = details[:4]
+        goal, coverage, risk = GUIDANCE[mode][int(en)]
+        result.append(dict(mode=mode, name=mode.title() if en else name, minutes=[lo, hi],
+                           best_for=goal, coverage=coverage, risk=risk,
+                           tradeoff=stop.join((goal, coverage, risk)) + stop.rstrip()))
+    return result
+
+
+def option(row, lang):
+    lo, hi = row["minutes"]
+    unit = "min" if lang == "en" else "分钟"
+    if lo >= 60:
+        lo, hi = lo//60, hi//60
+        unit = "h" if lang == "en" else "小时"
+    name = row["name"] if lang == "en" else f'{row["name"]} ({row["mode"]})'
+    return f'{name} · {lo}–{hi} {unit}  {row["tradeoff"]}'
 
 
 def menu(lang="zh"):
-    lines = ["Choose a depth. Times are targets and may vary by topic, model and access."
-             if lang == "en" else "请选择调研深度。耗时为目标，随选题、模型与来源可用性变化。"]
+    lines = ["Choose by the decision you need to make. Times are estimates. Deeper checks usually use more model tokens and may cost more."
+             if lang == "en" else "按用途选一档。时间是估计，可能超时。深入核查通常会增加模型用量，按量计费时可能更贵。"]
     for i, row in enumerate(choices(lang), 1):
-        lo, hi = row["minutes"]
-        unit = ("min" if lang == "en" else "分钟")
-        if lo >= 60:
-            lo, hi = lo//60, hi//60
-            unit = "h" if lang == "en" else "小时"
-        name = row["name"] if lang == "en" else f'{row["name"]} ({row["mode"]})'
-        lines.append(f'{i}. {name}  {lo}–{hi} {unit}  '+row["tradeoff"])
-    lines.append("All include evidence, limits and offline HTML. You can expand later."
-                 if lang == "en" else "四档均含可追溯证据、覆盖缺口和离线 HTML，可在原有结果上继续深入。")
+        lines.append(f'{i}. {option(row, lang)}')
+    lines.append("All tiers include offline HTML with sources and gaps. You can start with Express and expand one area later."
+                 if lang == "en" else "四档都交付含来源与缺口的离线 HTML。可以先选极速，再只深入一个方向。")
     return "\n".join(lines)
+
+
+def selection(settings, lang):
+    """Show the agreed scope even when the caller supplied a tier or time budget."""
+    depth = settings["mode"] if settings["mode"] in DEPTHS else "standard"
+    row = next(r for r in choices(lang) if r["mode"] == depth)
+    minutes = settings["budget_minutes"]
+    if lang == "en":
+        label = f'{row["name"]} · {minutes} min budget'
+        short = "Below the usual time range. Coverage may be limited. "
+    else:
+        label = f'{row["name"]} · 预算 {minutes} 分钟'
+        short = "预算低于本档通常用时，覆盖可能受限。"
+    return label + "  " + (short if minutes < row["minutes"][0] else "") + row["tradeoff"]
 
 
 def depth_for(minutes):

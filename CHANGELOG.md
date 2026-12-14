@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Explain each survey tier in terms of the decision it supports, the work it adds and the evidence it may miss. Expose the same trade-offs in text and JSON menus and when applying a time budget.
+
 - Let users choose express, quick, standard or deep coverage independently of the research goal. Show time targets and trade-offs in plain text or JSON before retrieval.
 - Batch short surveys with complete title screening, abstract excerpts, source checks and offline report verification. Keep indexed Crossref abstracts and flag earlier failed attempts.
 - Verify the candidate digest and reviewed abstract excerpts again at delivery after re-merging sources.
