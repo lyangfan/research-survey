@@ -4,6 +4,7 @@
 
 - Let users choose express, quick, standard or deep coverage independently of the research goal. Show time targets and trade-offs in plain text or JSON before retrieval.
 - Batch short surveys with complete title screening, abstract excerpts, source checks and offline report verification. Keep indexed Crossref abstracts and flag earlier failed attempts.
+- Verify the candidate digest and reviewed abstract excerpts again at delivery after re-merging sources.
 - Extend a survey in a new project, reuse verified pools and approved revisions, and report new, changed or missing records.
 
 - Count regions from all included works. Keep unassigned records searchable and team profiles separate, with direct links to works.

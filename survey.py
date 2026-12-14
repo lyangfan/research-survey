@@ -684,6 +684,9 @@ def main():
                 raise ValueError("Complete screening and exclusions for the current pool before strict audit")
         result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []), args.screened)
         write_report(p, result)
+        if args.strict:
+            for problem in result["issues"]:
+                print("[resolve]", problem)
         return int(bool(result["issues"]) and args.strict)
     if cmd in ("search", "run"):
         if args.offline and any(q["source"] != "local" for q in plan["queries"]):

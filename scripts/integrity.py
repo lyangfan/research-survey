@@ -242,8 +242,34 @@ def check_works(works, review, analysis, result, location_required):
     result["reading"] = dict(Counter(str(w.get("reading_depth") or "missing") for w in works))
 
 
+def check_brief(root, candidates, issues):
+    """Recheck the reviewed packet at delivery, including after a manual merge or revision."""
+    if not (root/".survey"/"brief-files.json").is_file():
+        return
+    path, pool = root/"brief.json", root/"candidates.jsonl"
+    if not path.is_file() or not pool.is_file():
+        issues.append("Missing batch review or candidates. Restore brief.json and its reviewed packet.")
+        return
+    brief = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(brief, dict) or brief.get("reviewed") is not True or not brief.get("keep"):
+        issues.append("Restore the reviewed brief and verify its selected records.")
+        return
+    if hashlib.sha256(pool.read_bytes()).hexdigest()[:16] != brief.get("pool"):
+        issues.append("Candidate pool changed after review. Re-read packet, check decisions and restore evidence.")
+    for item in brief["keep"]:
+        i = item.get("id") if isinstance(item, dict) else None
+        if type(i) is not int or i < 1 or i > len(candidates):
+            issues.append("Invalid record number in brief.keep. Check the current packet.")
+            continue
+        anchor = " ".join(str(item.get("anchor") or "").split())
+        abstract = " ".join((candidates[i-1].get("abstract") or "").split())
+        if len(anchor) < 10 or anchor not in abstract:
+            issues.append(f"Record {i}: reviewed excerpt missing from the current abstract. Recheck the source.")
+
+
 def check_integrity(root, screened, meta, review, works, candidates, analysis, result, raw_signals):
     result.update(changes=[], exclusions=[])
+    check_brief(root, candidates, result["issues"])
     check_changes(works, candidates + raw_signals, analysis, review, result)
     has_search = result["retrieval"]["batches"] and (
         (root/".survey"/"queries").is_dir() or (root/"candidates.jsonl").is_file())

@@ -164,6 +164,21 @@ class Depth(unittest.TestCase):
         survey.save(self.p/"works.json",[dict(w,contrib="Edited")])
         self.assertIn("changed manually",self.cli("compose",self.p,code=1))
 
+    def test_delivery_rechecks_evidence_after_merge(self):
+        self.create()
+        path = self.p/"candidates.jsonl"
+        original = path.read_bytes()
+        rows = survey.read_records(path)
+        rows[self.brief["keep"][0]["id"]-1].pop("abstract")
+        survey.write_jsonl(path, rows)
+        self.cli("deliver",self.p,"--offline","--no-map",code=1)
+        issues = survey.read(self.p/"out/reconciliation.json")["issues"]
+        self.assertTrue(any("Candidate pool changed" in i for i in issues))
+        self.assertTrue(any("excerpt missing" in i for i in issues))
+        self.assertFalse((self.p/"out/survey.html").exists())
+        path.write_bytes(original)
+        self.cli("deliver",self.p,"--offline","--no-map")
+
     def test_incremental_reuse(self):
         self.create()
         self.cli("deliver",self.p,"--offline","--no-map")
