@@ -43,7 +43,7 @@ function cover(){
 }
 cover();
 ['book','checked','team','code','world'].forEach((k,i)=>document.querySelectorAll('.stat')[i].insertAdjacentHTML('afterbegin',icon(k)));
-const go=id=>{ $(id).scrollIntoView({block:'start'}); };
+const go=id=>{ const fold=$(id).querySelector('details.library-fold');if(fold)fold.open=true;$(id).scrollIntoView({block:'start'}); };
 const controls=[
  ['jump','search',tr('检索文献','Search'),()=>{go('works');$('wq').focus({preventScroll:true})}],
  ['theme','theme',tr('明暗主题','Theme'),()=>document.documentElement.classList.toggle('dark')],

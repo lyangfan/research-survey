@@ -200,7 +200,7 @@ class Workflow(unittest.TestCase):
 
     def test_citation_proposals_keep_direction_per_seed(self):
         p = self.p
-        self.run_cli("init", "--topic", "example")
+        self.run_cli("init", "--topic", "example", "--mode", "standard")
         works = [dict(id=k, doi="10.8888/"+k, title="Article "+k) for k in "abc"]
         survey.save(p/"works.json", works)
         plan = survey.read(p/"plan.json")
@@ -216,7 +216,7 @@ class Workflow(unittest.TestCase):
 
     def test_local_pipeline(self):
         p = self.p
-        self.run_cli("init","--topic","示例")
+        self.run_cli("init","--topic","示例","--mode","standard")
         plan = survey.read(p/"plan.json")
         plan["queries"] = [dict(source="local",file="library.json")]
         survey.save(p/"plan.json",plan)
@@ -376,10 +376,10 @@ class ResearchPlan(unittest.TestCase):
     def test_cli_audit(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            def cli(action):
-                return subprocess.run([sys.executable,"-B",ROOT/"survey.py",action,root,"--offline"],
+            def cli(action,*args):
+                return subprocess.run([sys.executable,"-B",ROOT/"survey.py",action,root,"--offline",*args],
                                       capture_output=True,text=True,check=True)
-            cli("init")
+            cli("init", "--mode", "standard")
             survey.save(root/"plan.json",dict(mode="quick",queries=[dict(source="local",file="input.json")]))
             survey.save(root/"input.json",WORKS)
             survey.save(root/"works.json",WORKS)

@@ -7,7 +7,7 @@ python benchmarks/matrix.py --out out/matrix.json
 python -m unittest discover -s tests -v
 ```
 
-`matrix.py` 将 [18 个主题](domains.json) 与 quick、standard、deep、methods、discovery、update 交叉，共 108 个临时项目。`--smoke` 运行其中六个，`--root` 可指向另一份代码用于比较。CI 仅跑离线测试。
+`matrix.py` 将 [18 个主题](domains.json) 与四档深度和三种兼容旧计划的模式交叉，共 126 个临时项目。各深度轮换四种调研目的，检查目的与深度独立保存。`--smoke` 运行其中七个，`--root` 可指向另一份代码用于比较。CI 仅跑离线测试。
 
 每个项目用真实标题和 DOI，配合一条干扰记录、重复 RIS 和合成的作者、筛选决定、结论及访问状态。检查导入、去重、中英文排序、未核验状态、具名对象、档案资源、方向导读、阅读清单、严格构建、导出、标识符评分和补读范围。六种情形依次覆盖仅背景、已有公开入口、本地文本、核心方法、争议双方和明确关闭补读。构建样本分别覆盖旧格式、百分比、共同分母计数、同单位测量、争议排序和纯文字重点。更新模式另查原稿不变。浏览器交互、绘图比例与展开打印由 `tests/test_reader.py` 单独验证。结果不能衡量综述内容或估计未知论文的召回率。
 

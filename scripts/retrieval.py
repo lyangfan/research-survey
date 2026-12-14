@@ -8,7 +8,7 @@ from citation_index import coverage, has_title, recovery_queries
 from common import aliases, clean_title, dedup_key, norm_doi, norm_title, read_records
 from discovery import planned_queries
 
-MODES = {"quick": 50, "standard": 200, "deep": 500, "methods": 250, "discovery": 300, "update": 200}
+from pacing import MODES
 
 
 def paths(root, query, mode):
@@ -208,7 +208,26 @@ def inspect_retrieval(root, plan, review, candidates, resolve=None, observe=None
         missing.difference_update(citations["single_seed_missing"])
     untracked = sorted(dedup_key(row) for row in candidates
                        if batches and not (aliases(row) | {dedup_key(row)}) & raw_keys)
-    return dict(records=records, batches=batches, untracked=untracked, blocked=sorted(blocked), partial_pools=sorted(partial),
+    earlier = []
+    active = {row["pool"] for row in batches}
+    for path in sorted((root/".survey"/"queries").glob("*.jsonl.state.json")):
+        if path.name.removesuffix(".state.json") in active:
+            continue
+        try:
+            prior = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if isinstance(prior, dict) and prior.get("status") in ("failed", "partial", "deferred"):
+            earlier.append(dict(pool=path.name.removesuffix(".state.json"), status=prior["status"],
+                                source=(prior.get("query") or {}).get("source", "unknown")))
+    # The plan keeps the unavailable attempts even when branching without the old cache.
+    prior_pools = {row["pool"] for row in earlier}
+    for q in plan.get("deferred_queries", []):
+        path, _ = paths(root, q, mode)
+        if path.name not in active and path.name not in prior_pools:
+            earlier.append(dict(pool=path.name, status="deferred", source=q["source"]))
+    return dict(records=records, batches=batches, earlier_problems=earlier,
+                untracked=untracked, blocked=sorted(blocked), partial_pools=sorted(partial),
                 queries=recovery_queries(sorted(missing), "title:recovery")), citations
 
 

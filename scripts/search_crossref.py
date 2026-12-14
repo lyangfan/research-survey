@@ -28,6 +28,8 @@ Examples
 import argparse
 import os
 import sys
+import html
+import re
 import urllib.error
 import urllib.parse
 
@@ -66,13 +68,22 @@ def _rel(m, key):
             if x.get("id-type") == "doi" and norm_doi(x.get("id"))]
 
 
+def plain_abstract(value):
+    """Keep text and inline formulas from Crossref JATS, without rendering publisher markup."""
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"</?(?:[\w.-]+:)?(?:p|title|sec|br|list-item)\b[^>]*>", " ", value, flags=re.I)
+    value = re.sub(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>", "", value)
+    return " ".join(html.unescape(value).split())
+
+
 def norm(m):
     doi = (m.get("DOI") or "").lower()
     pre_of, has_pre = _rel(m, "is-preprint-of"), _rel(m, "has-preprint")
     is_pre = m.get("subtype") == "preprint" or is_preprint_doi(doi)
     inst = [i.get("name") for i in (m.get("institution") or []) if i.get("name")]
     r = dict(
-        source="crossref", title=(m.get("title") or [""])[0],
+        source="crossref", title=(m.get("title") or [""])[0], abstract=plain_abstract(m.get("abstract")),
         authors=[(" ".join(filter(None, [a.get("given"), a.get("family")])) or a.get("name", "")) for a in m.get("author") or []],
         date=_date(m), date_online=_dp(m, "published-online") or _dp(m, "posted"), date_print=_dp(m, "published-print"),
         venue=(m.get("container-title") or [""])[0] or (inst[0] if is_pre and inst else ""), type=m.get("type"),

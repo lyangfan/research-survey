@@ -154,7 +154,7 @@ def check_screening(root, screened, candidates, works, review, analysis, result)
     if flow is None:
         result["issues"].append(f"{screened}: duplicate or mismatched candidate keys. Re-merge and review decisions")
         return
-    flow["incomplete"] = bool(bad or result["retrieval"]["blocked"])
+    flow["incomplete"] = bool(bad or result["retrieval"]["blocked"] or result["retrieval"].get("earlier_problems"))
     result["flow"] = flow
     if flow["pending"] or flow["unexplained"]:
         result["issues"].append(f"{screened}: pending decisions or exclusions without reasons")

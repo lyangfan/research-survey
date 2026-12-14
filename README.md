@@ -4,6 +4,21 @@
 
 ![AI 智能体与自主科学发现，10 篇代表作示例](docs/preview.png)
 
+## 先选深度，再定目的
+
+| 档位 | 时间目标 | 适合什么 | 可能缺什么 |
+|---|---:|---|---|
+| 极速 express | 5–10 分钟 | 先看关键发现、近期工作和优先阅读清单 | 定向查证，长尾和反例可能遗漏 |
+| 快速 quick | 15–30 分钟 | 比较主要路线、团队与关键原文 | 只扩展一轮，细分方向可能不全 |
+| 标准 standard | 1–2 小时 | 多库多轮检索，逐篇读摘要，复核核心来源 | 非核心细节可能仍待全文 |
+| 深度 deep | 2–5 小时 | 尽量逐篇读原文，核对争议与复现条件 | 最耗时，仍受资料可得性限制 |
+
+时间是规划目标，实际随模型、网络和主题变化。四档均保留证据、覆盖缺口、交互 HTML、补读与增量扩展。未选择时先看菜单，已选则直接开始。`python survey.py modes` 显示文本，也可加 `--json` 供不同宿主渲染。无交互调用新建项目请传 `--mode` 或 `--minutes`。
+
+如果只想先看方向，回复“1”即可。也可以直接说“快速比较方法”或“用 20 分钟找争议点”。已有报告时说“只对第二个方向继续做深度调研”，新项目会复用已核对的批次、筛选决定和已审定的补读结论，保存原稿。未要求加深时在当前档交付后停止。
+
+[限时调研](references/brief.md) · [继续深入](references/workflow.md#增量扩展) · [通用工作流](references/general.md)
+
 ## 打开第一份报告
 
 在仓库根目录使用 Python 3.9+。以下命令只需要标准库，不联网。
@@ -64,7 +79,7 @@ python survey.py verify-report my-survey --offline
 
 [完整流程与检索计划](references/workflow.md) · [数据格式](references/data-schema.md) · [质量检查](references/quality-checklist.md) · [评测样本](benchmarks/)
 
-- **按目的选择模式**。`quick`、`standard`、`deep`、`methods`、`discovery`、`update` 分别适用于快速了解、常规综述、深入阅读、方法选择、寻找研究问题与更新。默认没有时间限制。
+- **目的和深度可组合**。用 `--purpose overview|methods|discovery|update` 选择领域概览、方法比较、研究空白或更新，例如 `--mode express --purpose methods`。未指定发表年份时不限时间范围。
 - **从不同入口发现文献**。支持多库检索、概念扩展、引文追踪、仓库与门户线索、Zotero 导出的 CSL JSON 和 RIS。查询可断点续跑，异常或降级结果单独标记。标题与摘要可用 TF-IDF 或自备向量排序。
 - **保留判断依据**。首发日期和正式引用年份分别记录。每条发现可关联多篇证据，争议同时列出支持与质疑。严格模式检查来源、定位、状态和引用关系。原文解读和纳入决定仍需核查。
 - **核对交付物**。按[筛选与版本复核](references/review.md#筛选与版本复核)处理排除记录中的更正、撤稿和版本线索，逐篇记录阅读层级与核查来源。`verify-report` 离线回读报告数据、审计表和已确认的补读文件，发现差异时返回非零，保留原件。
@@ -143,7 +158,7 @@ python scripts/snowball.py repo-cites bowang-lab/scGPT --out sb_repo.jsonl
 python scripts/merge_dedup.py cand_*.jsonl name_*.jsonl sb_*.jsonl --found-via 'name_*=name' --out candidates.jsonl --csv screening.csv
 python scripts/recall_check.py recall --must must_verified.tsv --pool keyword='cand_pm.jsonl,cand_ppr.jsonl' --pool names='name_*.jsonl' --pool snowball='sb_*.jsonl'
 #   在 screening.csv 里填 include=1 和 dirs（第一个为主方向），然后初始化一个空项目
-python survey.py init my-survey --topic "single-cell foundation models" --domain life
+python survey.py init my-survey --topic "single-cell foundation models" --domain life --mode standard
 python scripts/merge_dedup.py candidates.jsonl --screened screening.csv --works-draft my-survey/works_draft.json
 #   参考 examples/agent-science-mini 核实草稿，补全 meta/works/analysis/teams/timeline/repos/narrative
 python scripts/github_repos.py my-survey/repos.json                 # 追加单个仓库：--add owner/name --dirs KEY --what "…"
@@ -214,6 +229,7 @@ python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-scie
 
 **research-survey-html** is a topic-agnostic agent skill (SKILL.md, Cursor / Claude Code style) plus a small Python pipeline for producing a comprehensive literature/field survey as a **single self-contained, offline, interactive HTML report** (sticky TOC, timeline, taxonomy tree, filterable works table, team cards, clickable world heatmap, GitHub repo charts, references). It also documents *how to search the literature*, with domain-aware source sets (life sciences: PubMed + Europe PMC + bioRxiv/medRxiv + consortium portals; CS/AI: arXiv + Semantic Scholar + DBLP/OpenReview; others: OpenAlex/Crossref): query design and keyword expansion; arXiv (1 req / 3 s, 429 fallback), Semantic Scholar (graceful 429 degradation), OpenAlex (API key since Feb 2026), Crossref, bioRxiv/medRxiv (10.1101 and 10.64898 DOIs), PubMed (paging, abstracts, hit counts), Europe PMC, DBLP, OpenReview, Hugging Face Papers; a reproducible query log (searches) plus a separate lookup log (DOI verification); a **mandatory multi-strategy retrieval procedure** so a survey never relies on keyword search alone — a must-include list written before searching and verified against Crossref/Europe PMC, tool/method/dataset-name queries per direction, backward/forward citation snowballing (`snowball.py`: Europe PMC and Crossref keyless, then S2/OpenAlex), harvesting DOIs from consortium publication pages and GitHub "cite us" sections, recall of each strategy against the must-include list, per-direction saturation and a `found_via` provenance field (`recall_check.py`); DOI/arXiv de-duplication with preprint→journal linking; peer-review status labelling; verification rules; and BibTeX/RIS export for Zotero.
 
+- Choose depth before searching. Run `python survey.py modes --lang en` for the four time targets and trade-offs. Add `--json` for a host UI. Combine any depth with `--purpose overview|methods|discovery|update`. Use `expand DATA --to NEXT --mode standard` to continue in a new local project.
 - Install as a skill: `git clone https://github.com/lyangfan/research-survey ~/.cursor/skills/research-survey-html` (or `~/.claude/skills/research-survey-html`; the folder name must equal the skill `name`).
 - Offline preview with Python 3.9+ and no dependencies using `python survey.py build examples/agent-science-mini --strict --offline --no-map`. Open `examples/agent-science-mini/out/survey.html`. Evidence links, comparison, local bookmarks, filtered exports, print styles and theme switching work offline.
 - See [workflow](references/workflow.md) for resumable plans, Zotero file import and optional read-only local attachment matching, screening, reading lists, evidence checks, update previews and evaluation. The sample is manually curated and cannot estimate search recall.

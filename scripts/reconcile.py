@@ -121,6 +121,15 @@ def reconcile(root, works, repos, screened="screening.csv", search_root=None):
         n = report["indexed"] - report["total_with_title"]
         if n:
             warn(f"{n}/{report['indexed']} citation IDs lack candidate titles. See out/citation-gaps.json")
+    if limits.get("earlier_problems"):
+        providers = ", ".join(sorted({str(r["source"]) for r in limits["earlier_problems"]}))
+        warning = (f"早期方案中有失败、部分取回或暂缓的查询，所涉来源为 {providers}。"
+                   if meta.get("lang", "zh").startswith("zh") else
+                   f"Previous search attempts failed, were partial or were deferred for {providers}.")
+        warn(warning)
+        if active and not label(review.get("followup")):
+            issue("Explain earlier incomplete searches and alternatives in review.followup")
+        result["followup"] = " ".join(filter(None, [result["followup"], warning]))
     if limits["blocked"]:
         result["active"] = active = True
         scope = ", ".join(limits["blocked"])
@@ -138,13 +147,13 @@ def reconcile(root, works, repos, screened="screening.csv", search_root=None):
                 problem = f"Recover missing records or explain the reason and outcome in review.{field}"
                 if problem not in result["issues"]:
                     issue(problem)
-            elif note not in notes:
+            elif note not in notes and note != review.get("followup"):
                 notes.append(note)
         if meta.get("lang", "zh").startswith("zh"):
             warning = ("所有方向" if "*" in limits["blocked"] else scope) + "仍有检索缺口，无法确认已检索饱和。"
         else:
             warning = "Retrieval gaps prevent a saturation claim for " + ("all directions" if "*" in limits["blocked"] else scope) + "."
-        result["followup"] = " ".join(filter(None, [result["followup"], warning, *notes]))
+        result["followup"] = " ".join(dict.fromkeys(filter(None, [result["followup"], warning, *notes])))
     if works:
         from fulltext import request_issues
         analysis = load(root/"analysis.json", {})

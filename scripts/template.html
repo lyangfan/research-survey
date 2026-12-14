@@ -301,7 +301,7 @@ const NOREPO=DK.filter(k=>DIRS[k].repo_expected===false),RDIRS=R.some(r=>r.dirs)
 const groups=['claims','debates','gaps'];
 const has={map:DATA.mapEnabled,evidence:groups.some(k=>DATA.analysis[k]?.length),works:W.length>0,teams:T.length>0,geography:W.length>0||T.length>0,repos:R.length>0,events:E.length>0,portals:P.length>0,oss:R.length>0||NOREPO.length>0||W.some(w=>w.availability?.links.some(r=>r.repository))};
 has.scope=$('scope-body').textContent.trim()||$('scope-body').querySelector('img,svg,table')||
- DATA.analysis.flow||DATA.review?.targets.length||DATA.review?.followup;
+ DATA.survey||DATA.analysis.flow||DATA.review?.targets.length||DATA.review?.followup;
 document.querySelectorAll('[data-req]').forEach(el=>{const r=el.dataset.req;const ok=r==='html'?el.innerText.trim().split('\n').length>1||el.querySelector('p,ul,ol,div,table'):has[r];if(!ok)el.classList.add('hidden')});
 let secNo=0;document.querySelectorAll('main section').forEach(s=>{if(s.classList.contains('hidden'))return;secNo++;const h=s.querySelector('h2');h.innerHTML=`<span class="no">${secNo}</span>`+h.innerHTML;
  const a=document.createElement('a');a.href='#'+s.id;a.textContent=secNo+' '+h.textContent.replace(/^\d+/,'');document.getElementById('toc').appendChild(a)});
@@ -489,6 +489,7 @@ const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){links.
 secs.forEach(s=>io.observe(s));
 {{READER_JS}}
 {{GUIDE_JS}}
+{{EDITION_JS}}
 window.__SURVEY_READY__=true;
 </script>
 </body></html>

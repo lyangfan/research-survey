@@ -321,3 +321,23 @@ dialog dl{font-size:14px}dialog dt{margin:15px 0 3px;color:var(--muted);font-siz
  .fd-detail li{padding-top:6px;margin-top:6px;break-inside:avoid}
  .fd-column h3{margin-top:20px}
 }
+
+.brief-cover .stat{text-align:left;justify-content:initial;color:var(--ink)}
+.brief-cover .stat:hover{color:var(--brand);background:var(--wash)}
+@media(max-width:760px){
+ .brief-cover .stat{text-align:center}
+ .brief-cover #atlas-art{width:min(100%,268px);margin:-5px auto -4px}
+ .brief-cover #cover-actions{gap:8px}
+ .brief-cover #cover-actions button{padding:8px 13px}
+}
+.depth-tag{display:inline-block;margin-inline-start:12px;padding:4px 9px;border:1px solid currentColor;border-radius:5px;letter-spacing:.04em}
+.shortlist{border-top:1px solid var(--line);margin-top:22px;padding-top:15px}
+.brief-label,.brief-pick{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--brand)}
+.brief-label{font-weight:650;margin-bottom:8px}
+.brief-pick{width:100%;text-align:left;padding:12px 8px;border:0;border-radius:0;border-bottom:1px solid var(--line)}
+.brief-pick b{flex:1;overflow-wrap:anywhere;font-size:15px;font-weight:550;color:var(--ink)}
+.brief-pick small,.brief-pick span{font:12px var(--mono);white-space:nowrap}
+.brief-routes{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.brief-routes button{font-size:13px;color:var(--brand);background:var(--wash);overflow-wrap:anywhere}
+.library-fold>summary{cursor:pointer;color:var(--brand);padding:12px 16px;background:var(--wash);border-radius:8px;font-weight:600}
+.library-fold[open]>summary{margin-bottom:18px}

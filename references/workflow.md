@@ -13,14 +13,37 @@ python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-scie
 
 ## 选择模式
 
-| mode | 单次默认取回上限 | Agent 的侧重点 |
-|---|---:|---|
-| quick | 50 | 概念、奠基工作、未覆盖部分 |
-| standard | 200 | 全部纳入项读摘要，里程碑和关键结论读可获得的全文 |
-| deep | 500 | 尽可能获取全文，逐条标明缺失情况与不确定性 |
-| methods | 250 | 适用场景、实验可比性、资源与复现条件 |
-| discovery | 300 | 矛盾证据、未解问题、最接近工作与可行性 |
-| update | 200 | 既有问题、版本与结论变化，保留原稿 |
+先展示四档并等待用户选择。只给主题时，不预先搜索。已有档位、时间预算或续作项目时直接沿用。可在普通对话中展示，也可调用 `python survey.py modes --json` 生成选项，英文加 `--lang en`。选择按用户语言解释，不能假定某款模型或问答工具存在。无交互的命令行未给档位和时间时返回菜单和退出码 2，不创建项目。交互终端可直接输入编号。
+
+| 深度 | 目标耗时 | 每次主题查询默认预算 | 最适合 | 仍需留意 |
+|---|---:|---:|---|---|
+| 极速 express | 5–10 分钟 | 20 | 快速判断方向，先看近期、经典及反例证据 | 定向抽查，不能推断已覆盖所有路线 |
+| 快速 quick | 15–30 分钟 | 50 | 比较主要路线和团队，定向追查一轮 | 只查重点原文，细分方向可能不全 |
+| 标准 standard | 1–2 小时 | 200 | 多源多轮检索、逐篇读摘要，核读核心全文和资源 | 部分非核心细节可能仍缺依据 |
+| 深度 deep | 2–5 小时 | 500 | 尽可能逐篇核读全文，查反例和复现条件 | 时间成本最高，仍受权限和数据开放性限制 |
+
+`--purpose` 单独选 `overview`、`methods`、`discovery` 或 `update`。分别侧重领域脉络、测量与比较条件、争议和研究空白、版本及结论变化。例如 `--mode quick --purpose methods`。旧计划的 `mode: methods/discovery/update` 保留原检索预算与缓存，展示为标准深度加对应目的。目的不改变既有命令的含义，更新已有项目还要使用 `update` 或 `expand`。
+
+时间是规划目标，取决于模型、来源、问题和全文可得性。传 `--minutes N` 可自定预算。没有给档位时用达到下界的最高档，恰好 120 分钟选标准，少于五分钟先告知限制。预算从初始化或扩展开始，包括中断和等待，`python survey.py budget DATA` 显示剩余秒数与建议阶段。限时档消耗约 45% 后不再启动新的自动扩展，最后 25% 留给核查和交付。不会强制终止在途请求、删除候选或把待审稿标成通过。见[限时流程](brief.md)。
+
+## 增量扩展
+
+用户可选择只深入某一方向、追查地区与团队、单独补资源或升级整份报告。以下例子复用原检索结果并在**新目录**里深入一个问题。
+
+```bash
+python survey.py expand DATA --to NEXT --mode standard --purpose methods --focus "补查测量条件"
+# 在 NEXT/plan.json 中补充适用的检索式，按需核验新的具名对象
+python survey.py run NEXT
+# 审阅 out/continuation.json 和 screening.next.csv，更新工作、证据与报告
+python survey.py deliver NEXT --screened screening.next.csv --offline --no-map
+```
+
+- `--to` 指向尚不存在的独立本地目录，原项目和已交付 HTML 保持不变。默认沿用已有目的和档位。 `--focus` 记录用户问题，由 Agent 编写适合来源的查询，避免把自然语言问题直接发给全部来源。
+- 只复用文件摘要一致且完成的查询池。扩大档位时，旧批次保留原页量。无指定方向时，对达到旧默认预算且仍有缺口的主题查询追加更大预算的重试。自定义上限、引文池与已声明的具名查询仍需按需扩展。查看 `plan.continuation` 的复用凭证。概念组已展开为原查询，定义保留在 `previous_concepts`。
+- 原候选、筛选、元数据、证据、审阅决定、叙述和项目内登记的本地输入随同复制。本地副本也要按私有项目保管。用户上传的 PDF、附件页文与旧版输出不复制。若有 PDF 修订，核对原稿与最新证据指纹后沿用已审定的修订版。已收但待核的文献 ID 记在 `plan.continuation.pending_reviews`，在原项目审阅并同步相关判断，不重复向用户索要附件。
+- 重新合并后核对新增、变化、未重现的候选和按标识继承的旧决定。复核后将新表移为 `screening.csv` 或后续命令始终用同一 `--screened`。检查受影响的结论和图表、补读状态、时间与来源。沿用已有编审数据，不再用 `compose` 覆盖。
+
+## 取回预算
 
 表中数值用于主题检索的单次请求预算。引文追踪 `refs` 和 `cites` 默认按来源继续翻页。全部已知 ID 均要分批取题名，不能用预算限制候选资格。达到上限时按[截断核查](review.md#截断核查)继续补查。未指定时间范围时不加日期过滤。
 
@@ -75,6 +98,7 @@ python survey.py verify-report survey-data --offline
 - `.survey/queries` 保存候选与逐条状态，`.survey/pages` 缓存已完成的 GET。`search` 跳过完整且内容指纹一致的输出，重试失败的查询。使用 `--refresh` 开新一轮，避免复用旧页面。`partial/failed` 返回 2，必须在报告中披露。`merge --allow-partial` 只供探索。审计拒绝不完整结果。`empty` 是已完成且零命中，未知来源的空文件不算有效轮次。
 - `audit` 自动生成 `out/recall.md`、`recall.tsv`、`saturation.md` 和 `coverage.md`，各自需要已核实清单、筛选表、成稿。人工补入的候选不能计为独立检索命中。连续两轮有效检索各自新增比例低于 5% 且至少有 5 篇相关论文才标记饱和。重复文件、缺失文件和失败轮次中断连续计数。
 - 再次合并会保留原表并把按 ID 继承决策的新表写入 `screening.next.csv`。核对后替换原表或传入 `--screened screening.next.csv`。`include` 填 1、0、空白分别表示纳入、排除、待审。检查 `out/flow.json` 的未审记录与缺少排除理由的记录，构建时自动写入页面。样本展示与全量检索分开说明。`audit`、`reconcile`、`check`、`build` 和 `verify-report` 应使用同一张筛选表。详见[筛选与版本复核](review.md#筛选与版本复核)。
+- 限时档使用 `init --lookup` 时，可显式附加 `--defer-failed`。仅当有成功批次取得记录，且其余失败批次未取回任何记录时，才能先使用完整批次。暂缓项保存在 `plan.deferred_queries`，审计和报告标记来源缺口。重试时移回 `queries` 后运行 `run`。不指定方向的 `expand` 自动恢复这些查询。
 - 每次网络调用使用底层脚本的限速、重试和日志。`SURVEY_HTTP_DEADLINE` 可设单次请求重试预算（秒）。不要提交缓存、全文或敏感项目内容。
 
 ## 本地资料、语义检索与阅读

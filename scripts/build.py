@@ -633,6 +633,13 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
         data["requestCSV"] = request_csv(uploads(requests))
     data["checkDate"] = meta.get("check_date") or ""
     data["lang"] = lang
+    plan = load(d, "plan.json", {}) if (Path(d)/"plan.json").is_file() else {}
+    if plan.get("mode"):
+        from pacing import profile
+        survey = data["survey"] = profile(plan)
+        batches = review["retrieval"]["batches"]
+        survey["providers"] = dict(collections.Counter(str(row["source"]) for row in batches))
+        survey["previous_attempts"] = len(review["retrieval"].get("earlier_problems", []))
     mp = meta.get("map", {})
     # A local file or explicit opt-in also supports work-only projects.
     want_map = teams or world_arg or mp.get("geojson") or mp.get("enabled")
@@ -666,7 +673,13 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
 
     def narrative(name):
         p = os.path.join(d, "narrative", name + ".html")
-        return Path(p).read_text(encoding="utf-8") if os.path.exists(p) else ""
+        source = Path(p).read_text(encoding="utf-8") if os.path.exists(p) else ""
+        if name == "scope" and review["active"]:
+            # Batch reports made before the scope deduplication may contain a second copy.
+            raw = source.strip()
+            if raw.startswith("<p>") and raw.endswith("</p>") and review["followup"].startswith(html.unescape(raw[3:-4])):
+                return ""
+        return source
 
     echarts = Path(echarts_arg or os.path.join(HERE, "vendor", "echarts.min.js")).read_text(encoding="utf-8")
     wp = world_arg or mp.get("geojson")
@@ -704,7 +717,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=F
     for key, asset in (("READER_CSS", "reader.css"), ("READER_JS", "reader.js"),
                        ("GEOGRAPHY_CSS", "geography.css"), ("GEOGRAPHY_JS", "geography.js"),
                        ("REPOSITORIES_JS", "repositories.js"),
-                       ("GUIDE_CSS", "guide.css"), ("GUIDE_JS", "guide.js"), ("YEARS_JS", "years.js")):
+                       ("EDITION_JS", "edition.js"), ("GUIDE_CSS", "guide.css"), ("GUIDE_JS", "guide.js"), ("YEARS_JS", "years.js")):
         subs[key] = Path(HERE, asset).read_text(encoding="utf-8")
     outh = re.sub(r"\{\{([A-Za-z_0-9]+)\}\}", lambda m: str(subs.get(m.group(1), m.group(0))), tpl)
     left = re.findall(r"\{\{[A-Za-z_0-9]+\}\}", outh)

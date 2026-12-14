@@ -21,7 +21,8 @@ from common import aliases, dedup_key, norm_doi, read_records, today, write_json
 from library import import_records, passages, rank, ranking_query, suggestions
 from audit import audit, screening_flow
 from discovery import followup, link_edges, planned_queries, validate_boolean
-from retrieval import MODES, paths, provider_gaps
+from retrieval import paths, provider_gaps
+from pacing import MODES, DEPTHS, PURPOSES, choices, menu, configure, progress, depth_for
 from comparisons import comparison_queries, related_names
 from reconcile import reconcile, write_report
 from merge_dedup import merge
@@ -50,6 +51,28 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def defer_unavailable(p, plan):
+    """Only a fresh short search may defer empty failures. Partial pools require review."""
+    active, deferred = [], []
+    for q in plan["queries"]:
+        path, receipt = paths(p, q, plan["mode"])
+        state = read(receipt, {})
+        if state.get("status") in ("failed", "deferred") and not state.get("count") and not path.exists():
+            deferred.append(q)
+        elif (state.get("status") in ("success", "empty") and path.is_file()
+                and digest(path.read_bytes()) == state.get("hash")):
+            active.append(q)
+        else:
+            return False
+    if not deferred or not any(read(paths(p,q,plan["mode"])[1]).get("count") for q in active):
+        return False
+    plan.update(queries=active, deferred_queries=deferred)
+    save(p/"plan.json", plan)
+    print("Incomplete coverage. Retry or disclose plan.deferred_queries:",
+          ", ".join(q["source"] for q in deferred))
+    return True
+
+
 def init(p, args):
     if p.exists() and any(p.iterdir()):
         raise ValueError("init requires an empty project directory")
@@ -57,8 +80,37 @@ def init(p, args):
     default = ["pubmed", "europepmc"] if args.domain == "life" else (
         ["arxiv", "s2"] if args.domain == "cs" else ["openalex", "crossref"])
     queries = [dict(source=src, query=topic, strategy="kw") for src in default]
-    save(p/"plan.json", dict(mode=args.mode, topic=topic, domain=args.domain, queries=queries, targets=[]))
-    save(p/"meta.json", dict(title=topic, lang="zh-CN", check_date=today(), review_required=True,
+    mode = args.mode
+    if not mode and args.minutes is not None:
+        mode = depth_for(args.minutes)
+    if not mode and sys.stdin.isatty() and sys.stdout.isatty():
+        print(menu(args.lang))
+        try:
+            answer = input("1–4 > ").strip()
+        except EOFError:
+            return 2
+        if answer not in ("1","2","3","4"):
+            raise ValueError("Choose 1–4 or pass --mode")
+        mode = list(DEPTHS)[int(answer)-1]
+    if not mode:
+        print(menu(args.lang))
+        print("Waiting for the user's choice. Supply --mode or --minutes.")
+        return 2
+    settings = configure(mode, args.purpose, args.minutes)
+    if args.defer_failed and (not args.lookup or mode not in ("express","quick")):
+        raise ValueError("--defer-failed requires init --lookup with express or quick depth")
+    if args.lookup:
+        queries = []
+        for lookup in args.lookup:
+            source, sep, term = lookup.partition("=")
+            if not sep or source not in SOURCES or not term.strip() or args.offline:
+                raise ValueError("Use --lookup SOURCE=QUERY with an online provider")
+            q = dict(source=source, query=term.strip(), strategy="kw")
+            query_args(q, mode)
+            if q not in queries:
+                queries.append(q)
+    save(p/"plan.json", dict(**settings, topic=topic, domain=args.domain, queries=queries, targets=[]))
+    save(p/"meta.json", dict(title=topic, lang="en" if args.lang=="en" else "zh-CN", check_date=today(), review_required=True,
                              require_location_review=True, location_policy="",
                              directions=[dict(key="MAIN", name=topic, short="Main")]))
     for stem in ("works", "teams", "repos", "timeline", "portals"):
@@ -70,7 +122,19 @@ def init(p, args):
         (p/"narrative"/(section+".html")).touch()
     (p/"must_include.tsv").write_text("name\tdoi\ttitle\tdir\tnote\n", encoding="utf-8")
     (p/".gitignore").write_text(".survey/\nout/\n", encoding="utf-8")
-    print("Review plan.json and must_include.tsv before searching:", p)
+    if args.lookup:
+        plan = read(p/"plan.json")
+        code = search(p, plan)
+        if code and not (args.defer_failed and defer_unavailable(p, plan)):
+            print("Inspect query states before retrying. Retain and review all partial results.")
+            return code
+        combine(p, plan, False)
+        analyze(p, plan, args)
+        from brief import packet
+        print(packet(p))
+        progress(plan)
+    else:
+        print("Review plan.json and must_include.tsv before searching:", p)
 
 
 def query_args(q, mode):
@@ -129,6 +193,8 @@ def query_args(q, mode):
                 if k == "to" and src == "crossref":
                     raise ValueError("Crossref title search has no --to, use a different source")
                 args += ["--"+k, q[k].replace("-", "/") if src == "pubmed" else q[k]]
+    if src == "openalex" and mode in ("express","quick"):
+        args += ["--timeout", "20" if mode == "express" else "45"]
     if src == "europepmc" and q.get("preprints"):
         args += ["--preprints"]
     if q.get("metadata_only"):
@@ -156,7 +222,11 @@ def search(p, plan, refresh=False):
     log_path = p/"search_log.tsv"
     if not log_path.exists():
         log_path.write_text("time\tsource\tquery\thits\tretrieved\tout\textra\n",encoding="utf-8")
-    first = [groups.pop(k) for k in ("pubmed", "europepmc", "arxiv", "s2", "crossref") if k in groups]
+    # OpenAlex can fall back to Crossref. Do not overlap these two endpoints.
+    providers = ["pubmed", "europepmc", "arxiv", "s2", "crossref"]
+    if "crossref" not in groups:
+        providers.append("openalex")
+    first = [groups.pop(k) for k in providers if k in groups]
     def batch(queries):
         return search_batch(p, dict(plan, queries=queries), refresh)
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -197,6 +267,8 @@ def _batch(p, plan, refresh, limit_signal):
                    SURVEY_LOOKUP_LOG=str(p/"verify_lookups.tsv"))
         if q["source"] in SOURCES:
             env["SURVEY_LIMIT_SIGNAL"] = str(limit_signal)
+            if plan["mode"] in ("express","quick"):
+                env.setdefault("SURVEY_HTTP_DEADLINE", "20" if plan["mode"]=="express" else "45")
         info = dict(query=q, mode=plan["mode"], format=cache_format, status="running", generation=generation,
                     started=dt.datetime.now().astimezone().isoformat())
         save(state, info)
@@ -324,6 +396,13 @@ def year_review(candidates):
 def analyze(p, plan, args):
     works = read(p/"works.json")
     candidates = read_records(p/"candidates.jsonl") if (p/"candidates.jsonl").exists() else works
+    if plan["mode"] in ("express", "quick") and (p/"candidates.jsonl").exists():
+        from brief import packet
+        (p/"out").mkdir(exist_ok=True)
+        (p/"out"/"packet.txt").write_text(packet(p)+"\n", encoding="utf-8")
+    if plan.get("continuation"):
+        from continuation import compare
+        compare(p, candidates)
     idx = Index(candidates)
     years = year_review(candidates)
     save(p/"out"/"year-review.json", years)
@@ -467,13 +546,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "search", "merge", "draft", "verify", "analyze", "check",
                                          "build", "verify-report", "update", "benchmark", "audit", "run", "reconcile", "comparisons",
-                                         "request", "receive", "revise"])
-    parser.add_argument("project", type=Path)
+                                         "request", "receive", "revise", "modes", "budget", "packet",
+                                         "compose", "deliver", "expand"])
+    parser.add_argument("project", type=Path, nargs="?")
+    parser.add_argument("--lookup", action="append", help="init: execute explicit SOURCE=QUERY, repeat for other searches")
+    parser.add_argument("--defer-failed", action="store_true",
+                        help="init --lookup, short tiers: log unavailable sources if other sources returned records")
+    parser.add_argument("--purpose", choices=PURPOSES)
+    parser.add_argument("--lang", choices=("zh","en"), default="zh")
+    parser.add_argument("--minutes", type=int, help="advisory wall-clock budget for init/expand")
+    parser.add_argument("--json", action="store_true", help="modes: machine-readable choices")
+    parser.add_argument("--ids", type=int, nargs="+", help="packet: show full indexed abstracts by number")
+    parser.add_argument("--to", type=Path, help="expand: a new project directory")
+    parser.add_argument("--focus", help="expand: question or direction to pursue")
     parser.add_argument("--probe", choices=SOURCES, default="openalex", help="comparisons: literature provider")
     parser.add_argument("--limit", type=int, choices=range(1,21), default=5, help="comparisons: number of pairs")
     parser.add_argument("--topic")
     parser.add_argument("--domain", choices=["life", "cs", "general"], default="general")
-    parser.add_argument("--mode", choices=MODES, default="standard")
+    parser.add_argument("--mode", choices=MODES, help="init/expand: express, quick, standard or deep")
     parser.add_argument("--query")
     parser.add_argument("--gold", type=Path)
     parser.add_argument("--dataset", choices=("works.json", "candidates.jsonl"), default="works.json")
@@ -494,7 +584,52 @@ def main():
     parser.add_argument("--work", help="manual work ID for a single verified PDF")
     parser.add_argument("--review", type=Path, help="completed private review form for revise")
     args = parser.parse_args()
+    if (args.lookup or args.defer_failed) and args.action != "init":
+        parser.error("--lookup is for init. Edit plan.json and use run to continue.")
+    if args.action == "modes":
+        print(json.dumps(choices(args.lang), ensure_ascii=False) if args.json else menu(args.lang))
+        return
+    if args.project is None:
+        parser.error("supply the project directory")
     p, cmd = args.project.resolve(), args.action
+    if cmd == "expand":
+        from continuation import expand
+        return expand(p, args)
+    if cmd == "budget":
+        from pacing import budget
+        print(json.dumps(budget(read(p/"plan.json")), ensure_ascii=False))
+        return
+    if cmd == "packet":
+        from brief import packet
+        print(packet(p, args.ids))
+        progress(read(p/"plan.json"))
+        return
+    if cmd == "compose":
+        from brief import compose
+        plan = read(p/"plan.json")
+        compose(p, plan)
+        result = reconcile(p, read(p/"works.json"), read(p/"repos.json", []))
+        write_report(p, result)
+        for problem in result["issues"]:
+            print("[resolve]", problem)
+        for change in result["changes"]:
+            if "decision" not in change:
+                print("[check original and notice]", json.dumps(change, ensure_ascii=False))
+        progress(plan)
+        print("Review outstanding issues before deliver. See references/review.md for notice and resource checks.")
+        return
+    if cmd == "deliver":
+        opts = ["--screened", args.screened, "--strict"]
+        if args.no_map:
+            opts.append("--no-map")
+        if args.offline:
+            opts.append("--offline")
+        if args.world:
+            opts += ["--world", str(args.world.resolve())]
+        for action in ("audit", "build", "verify-report"):
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), action, str(p), *opts], check=True)
+        progress(read(p/"plan.json"))
+        return
     if cmd in ("request", "receive", "revise"):
         from fulltext import run as review_fulltext
         return review_fulltext(p, args, invoke)
@@ -555,6 +690,9 @@ def main():
             raise ValueError("offline search requires a local plan")
         code = search(p, plan, args.refresh)
         for number in range(args.rounds):
+            if plan["mode"] in ("express", "quick") and progress(plan)["phase"] in ("synthesize", "finish", "over"):
+                print("No additional automatic expansion. Review saved leads before upgrading.")
+                break
             if code:
                 break
             records = merge(pools(p, plan))
@@ -588,6 +726,9 @@ def main():
         if cmd == "run" and (p/"screening.next.csv").exists():
             args.screened = "screening.next.csv"
         analyze(p, plan, args)
+        if plan["mode"] in ("express", "quick"):
+            print("Review every title in out/packet.txt. Use packet DATA --ids ... for abstracts.")
+        progress(plan)
     if cmd == "update":
         return update(p, plan, args)
 

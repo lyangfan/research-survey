@@ -15,7 +15,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads(Path(__file__).with_name("domains.json").read_text(encoding="utf-8"))
-MODES = ("quick", "standard", "deep", "methods", "discovery", "update")
+MODES = ("express", "quick", "standard", "deep", "methods", "discovery", "update")
+PURPOSES = ("overview", "methods", "discovery", "update")
 
 
 def save(path, data):
@@ -38,7 +39,8 @@ def exercise(root, p, case, other, mode):
             raise RuntimeError(f"{cmd}: {(proc.stdout+proc.stderr)[-420:]}")
         return proc.stdout
 
-    cli("init", "--mode", mode, "--topic", case["zh"])
+    goal = mode if mode in PURPOSES else PURPOSES[(CASES.index(case)+MODES.index(mode)) % len(PURPOSES)]
+    cli("init", "--mode", mode, "--purpose", goal, "--topic", case["zh"])
     plan = read(p / "plan.json")
     plan.update(
         queries=[dict(source="local", file="library.json"), dict(source="local", file="extra.ris")],
@@ -201,6 +203,8 @@ def exercise(root, p, case, other, mode):
     out = p / "out"
     html = (out / "survey.html").read_text(encoding="utf-8")
     embedded, _ = json.JSONDecoder().raw_decode(html.split("\nconst DATA=", 1)[1])
+    checks["depth"] = (embedded["survey"]["purpose"] == goal
+                       and embedded["survey"]["depth"] == ("standard" if mode in PURPOSES else mode))
     checks["delivery"] = (
         embedded["analysis"]["flow"] == read(out / "flow.json")
         and [r for r in embedded["requests"] if not r["open_url"]] == read(out / "fulltext/requests.json")
@@ -227,7 +231,7 @@ def exercise(root, p, case, other, mode):
             and not update["not_rediscovered"]
             and before == (p / "works.json").read_bytes()
         )
-    return dict(checks=checks, extra=sorted(requested - expected), missing=sorted(expected - requested))
+    return dict(checks=checks, purpose=goal, extra=sorted(requested - expected), missing=sorted(expected - requested))
 
 
 def main():
@@ -240,7 +244,7 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     for i, c in enumerate(CASES):
         for m, mode in enumerate(MODES):
-            if args.smoke and i != (0, 1, 2, 8, 9, 10)[m]:
+            if args.smoke and i != (4, 0, 1, 2, 8, 9, 10)[m]:
                 continue
             row = dict(id=c["id"], mode=mode)
             try:
