@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- Explain each survey tier in terms of the decision it supports, the work it adds and the evidence it may miss. Expose the same trade-offs in text and JSON menus and when applying a time budget.
+
+- Let users choose express, quick, standard or deep coverage independently of the research goal. Show time targets and trade-offs in plain text or JSON before retrieval.
+- Batch short surveys with complete title screening, abstract excerpts, source checks and offline report verification. Keep indexed Crossref abstracts and flag earlier failed attempts.
+- Verify the candidate digest and reviewed abstract excerpts again at delivery after re-merging sources.
+- Extend a survey in a new project, reuse verified pools and approved revisions, and report new, changed or missing records.
+
+- Count regions from all included works. Keep unassigned records searchable and team profiles separate, with direct links to works.
+- Add assignment sources, strict checks for new projects and offline location ledgers. Align the map, charts and details with the active direction.
+
+- Derive repository counts and rows from one filter, with search, reset and compact mobile views.
+- Flag missing multi-seed citation titles, propose exact PubMed batches and merge explicit reverse preprint links.
+
+- Collapse scope and methods by default. Keep the report size and review date visible and move detailed search logs to the supporting files.
+
+- Add question-led reading guides, complete primary landmarks, searchable aliases and affiliations, and separate first-public, journal issue and citation years.
+- Check mixed Boolean groups, run individual name probes and report pre-merge identifier ranks. Pause remaining requests for a rate-limited provider.
+- Reconcile paper-level code, data and other outputs against reviewed source files and visible repositories. Export a resource ledger and show unresolved evidence in the report.
+
+- Exercise 18 topics and six modes offline. Add optional live retrieval probes, year checks and cached replay.
+- Support local bilingual terms, optional title ranking and title queries. Check conflicting identifiers, species, collective authors and year differences before publication.
+- Separate public access hints, failed lookups and outstanding requests. Add optional Europe PMC lookups, read-only Zotero Desktop matching and folder intake.
+
+- Add a follow-up for missing full texts. Share DOI links and questions, accept PDFs in batches, and publish a separate revision after page-level evidence review.
+
+- Add `survey.py` for reproducible multi-source plans, local library import, resumable requests, screening, audit, ranking, review of changes, and evaluation. The original script entry points remain available.
+- Track the first public date separately from the citation year. Preserve linked identifiers and explicitly verified status. Strengthen saturation checks and flag incomplete results.
+- Add an offline responsive reader with evidence panels, curated graphs, comparisons, bookmarks, filtered exports, theme and interface language switches, and print styles.
+- Refresh the ten-work example. Add offline regression tests, a browser test suite, small benchmark fixtures, and a Python 3.9 / 3.13 CI matrix.
+
 ## 2026-10-22 · works table shows the full title
 
 - The works column and the country-panel work list render `title` when it is non-empty, and `name` only when `title` is empty. Long titles wrap. Status tags wrap and are not clipped. `screenshot.py` fails when the column text is not that label, or when a status tag is clipped.

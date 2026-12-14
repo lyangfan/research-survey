@@ -1,0 +1,36 @@
+name: Survey checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    # The Python 3.9 compatibility job needs a runner with a matching build.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install browser for interaction tests
+        if: matrix.python == '3.13'
+        run: |
+          python -m pip install -r requirements.txt pypdf
+          python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s tests -v
+      - run: python survey.py build examples/agent-science-mini --strict --offline --no-map
+      - run: python survey.py benchmark examples/agent-science-mini --gold benchmarks/ai-science.json
+      - name: Exercise all six modes across biology and other fields
+        if: matrix.python == '3.13'
+        run: python benchmarks/matrix.py --out "$RUNNER_TEMP/matrix.json"
+      - name: Check desktop and mobile layouts
+        if: matrix.python == '3.13'
+        run: |
+          python scripts/screenshot.py examples/agent-science-mini/out/survey.html --only top --no-install
+          python scripts/screenshot.py examples/agent-science-mini/out/survey.html --only top --width 390 --no-install

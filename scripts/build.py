@@ -27,12 +27,15 @@ import os
 import re
 import sys
 import urllib.request
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from countries import COUNTRIES  # noqa: E402
 from common import is_preprint_doi, norm_doi  # noqa: E402
 from work_names import is_hard_truncated_name  # noqa: E402
+from publications import check_publications, check_analysis, work_id, valid_date
+from export_bibtex import key_for, to_bib, to_ris, citation_date
 
 NE_URLS = [
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_{res}_admin_0_countries.geojson",
@@ -44,26 +47,25 @@ PALETTE = ["#8b5cf6", "#0ea5e9", "#10b981", "#ef4444", "#f59e0b", "#6366f1", "#1
 
 LABELS = {
  "zh": dict(
-  toc="目录", sec_summary="执行摘要", sec_scope="范围、方法与计数口径", sec_timeline="发展路径",
-  sec_taxonomy="方向分类体系", sec_works="代表性工作", sec_teams="团队与进展", sec_map="地区热力图",
+  toc="目录", sec_summary="执行摘要", sec_scope="范围与方法", sec_timeline="发展路径",
+  sec_taxonomy="方向导读", sec_works="代表性工作", sec_teams="研究分布与团队案例", sec_map="地区热力图",
   sec_oss="开源项目", sec_trends="开放挑战与未来趋势", sec_caveats="注意事项与未核实项", sec_refs="参考文献与资料来源",
   desc_timeline="点击阶段卡片或类别标签可筛选时间轴；点击事件可展开详情与来源链接。下方图表按时间段统计各方向代表作数量（按主方向计）。",
-  desc_taxonomy="把领域划分为若干相互交叉的子方向（一项工作可属于多个方向，第一个为主方向）。每个方向优先显示以它为主方向的里程碑（★）与代表作，空位才用交叉标注的工作补充（虚线圈、灰字）；“+N 篇”表示未画出的工作。点击方向节点或“+N 篇”可跳转并筛选代表作。",
-  desc_works="同时收录预印本与同行评审论文，并逐条标注发表状态。可按方向、状态、年份筛选，支持关键词搜索；点击表头排序。",
+  desc_works="按方向、发表状态、首发年、期刊卷期年或引用年筛选。点击详情查看证据，勾选两项或更多工作进行对比。",
   desc_teams="进展等级：{levels}。只陈述有公开来源的事实；机构自报结果单独注明。",
-  desc_map="颜色深浅代表本报告收录的团队数（或代表作数）。悬停查看数字，点击国家在右侧面板查看团队、方向与代表作。计数口径见“范围与方法”。",
+  desc_map="颜色深浅代表本报告收录的代表作数或团队案例数。悬停查看数字，点击国家在右侧面板查看团队、方向与代表作。",
   desc_oss="GitHub 数据抓取于 <b>{check}</b>。活跃度按最近一次提交距检查日的天数划分：≤{t0} 天高度活跃，≤{t1} 天活跃，≤{t2} 天维护放缓，更久为停滞。点击表格行可展开架构、运行方式、依赖与局限。",
   desc_refs="由表格与时间轴中的条目自动汇总，并补充官方博客、新闻与开源仓库链接。",
-  stat_works="代表性工作", stat_peer="其中同行评审", stat_teams="团队/机构", stat_repos="开源项目（已核查）", stat_countries="国家/地区",
+  stat_works="代表性工作", stat_peer="其中同行评审", stat_located="有地区记录", stat_repos="开源项目（已核查）", stat_regions="国家/地区",
   chart_period="代表性工作数量：按{period} × 方向", period_half="半年", period_year="年", period_quarter="季度",
   h1="上半年", h2="下半年", count_axis="条目数（按主方向）",
   all_dirs="全部方向", all_status="全部状态", peer_only="仅同行评审", pre_only="仅预印本/其他", all_years="全部年份",
   search_ph="搜索名称/机构/贡献…", count="共 {n} 条（同行评审 {p}）",
   th_date="日期", th_name="工作", th_dirs="方向", th_inst="机构", th_status="状态", th_contrib="核心贡献",
   all_regions="全部地区", all_types="全部类型", progress="进展等级", rep_works="代表作",
-  map_by_team="按团队数", map_by_work="按代表作数", map_click="点击地图上的国家", teams_n="团队", works_n="代表作",
-  dir_dist="方向分布", none_in_country="本报告未收录该国家/地区的团队或工作。", cty_team_title="各国团队数",
-  cty_work_title="各国代表作数", radar_title="{names} 团队方向覆盖（团队数）", more="多", less="少",
+  map_by_team="按团队案例数", map_by_work="按代表作数", map_click="点击地图上的国家", teams_n="团队案例", works_n="代表作",
+  dir_dist="方向分布", none_in_country="本报告未收录该国家/地区的团队或工作。", cty_team_title="各地区团队案例数",
+  cty_work_title="各地区代表作数", radar_title="方向覆盖 · {metric}", more="多", less="少",
   act=["高度活跃", "活跃", "维护放缓", "停滞"], stars_title="GitHub Stars Top {n}（对数坐标）",
   act_title="活跃度：距最近提交天数 vs Stars", days="天", all_cats="全部分类",
   th_repo="仓库", th_cat="分类", th_stars="Stars", th_forks="Forks", th_last="最近提交", th_rel="最近 Release",
@@ -76,32 +78,31 @@ LABELS = {
   th_portal="名称", th_kind="类型", th_org="机构", th_scope="覆盖范围/数据", th_access="访问方式", th_url="链接状态", all_kinds="全部类型",
   url_ok="✓ 可访问", url_dead="✗ 无法访问", url_blocked="? 拒绝脚本访问", url_unchecked="未检查",
   featured_only="★ 仅里程碑", featured_tip="里程碑/旗舰工作", preprint_link="预印本", act_stable="成熟稳定（低频更新）",
-  oss_by_dir="各方向开源情况", oss_norepo_dirs="以实验为主、不发布代码仓库的方向", no_repo_badge="无代码仓库",
-  no_repo_default="该方向以湿实验为主，通常不发布代码仓库。", alt_resources="可用的非代码资源（数据集/实验方案/数据门户/生物样本库）：",
+  oss_by_dir="各方向开源情况", oss_norepo_dirs="各方向的研究资源", no_repo_badge="无代码仓库",
+  no_repo_default="本调研未收录该方向的代码仓库。", alt_resources="相关资料",
   repos_n="{n} 个仓库", repos_none="本报告未收录该方向的仓库",
-  desc_oss_none="本报告收录的方向以实验研究为主，通常不发布代码仓库，因此未收录 GitHub 仓库；各方向可用的数据集、实验方案与数据门户见下。",
+  desc_oss_none="下列资料按研究方向整理。",
   footer="本报告基于公开资料整理（检查日期 {check}）。“自报”“未核实”等标注请留意；引用时请以原始来源为准。"),
  "en": dict(
-  toc="Contents", sec_summary="Executive summary", sec_scope="Scope, method & counting rules", sec_timeline="Timeline",
-  sec_taxonomy="Taxonomy", sec_works="Representative works", sec_teams="Teams & progress", sec_map="Geographic heatmap",
+  toc="Contents", sec_summary="Executive summary", sec_scope="Scope & methods", sec_timeline="Timeline",
+  sec_taxonomy="Reading guide", sec_works="Representative works", sec_teams="Regions & team profiles", sec_map="Geographic heatmap",
   sec_oss="Open-source projects", sec_trends="Open challenges & trends", sec_caveats="Caveats & unverified items", sec_refs="References",
   desc_timeline="Click a phase card or category chip to filter; click an event to expand details. The chart counts works per period and primary direction.",
-  desc_taxonomy="Overlapping sub-directions (a work can belong to several; the first is its primary direction). Each direction shows the landmarks (★) and works whose primary direction it is first; cross-tagged works (dashed, grey) only fill free slots; \"+N\" counts works not drawn. Click a direction node or \"+N\" to filter the works table.",
-  desc_works="Preprints and peer-reviewed papers are both included and labelled. Filter by direction/status/year, search, click headers to sort.",
+  desc_works="Filter by direction, publication status, first public, journal issue or citation year. Open details for evidence or select works to compare.",
   desc_teams="Progress levels: {levels}. Facts only from public sources; self-reported claims are labelled.",
-  desc_map="Colour = number of teams (or works) included in this report. Hover for counts; click a country to list teams and works.",
+  desc_map="Colour = number of works or team profiles included in this report. Hover for counts; click a country to list teams and works.",
   desc_oss="GitHub data fetched on <b>{check}</b>. Activity by days since last commit: ≤{t0} very active, ≤{t1} active, ≤{t2} slowing, otherwise stale. Click a row for details.",
   desc_refs="Collected automatically from the tables and timeline, plus blogs, news and repositories.",
-  stat_works="Representative works", stat_peer="Peer-reviewed", stat_teams="Teams", stat_repos="Repos checked", stat_countries="Countries/regions",
+  stat_works="Representative works", stat_peer="Peer-reviewed", stat_located="Works with location", stat_repos="Repos checked", stat_regions="Countries/regions",
   chart_period="Works per {period} × direction", period_half="half-year", period_year="year", period_quarter="quarter",
   h1="H1", h2="H2", count_axis="Works (primary direction)",
   all_dirs="All directions", all_status="All status", peer_only="Peer-reviewed only", pre_only="Preprint/other only", all_years="All years",
   search_ph="Search name / institution / contribution…", count="{n} items ({p} peer-reviewed)",
   th_date="Date", th_name="Work", th_dirs="Directions", th_inst="Institution", th_status="Status", th_contrib="Contribution",
   all_regions="All regions", all_types="All types", progress="Progress", rep_works="Key works",
-  map_by_team="By teams", map_by_work="By works", map_click="Click a country", teams_n="Teams", works_n="Works",
-  dir_dist="Directions", none_in_country="No team or work from this country in this report.", cty_team_title="Teams per country",
-  cty_work_title="Works per country", radar_title="Direction coverage: {names} (teams)", more="more", less="less",
+  map_by_team="By team profiles", map_by_work="By works", map_click="Click a country", teams_n="Team profiles", works_n="Works",
+  dir_dist="Directions", none_in_country="No team or work from this country in this report.", cty_team_title="Profiles per region",
+  cty_work_title="Works per country", radar_title="Directions · {metric}", more="more", less="less",
   act=["Very active", "Active", "Slowing", "Stale"], stars_title="GitHub stars, top {n} (log scale)",
   act_title="Days since last commit vs stars", days="days", all_cats="All categories",
   th_repo="Repo", th_cat="Category", th_stars="Stars", th_forks="Forks", th_last="Last commit", th_rel="Latest release",
@@ -114,16 +115,19 @@ LABELS = {
   th_portal="Name", th_kind="Type", th_org="Organisation", th_scope="Coverage / data", th_access="Access", th_url="Link status", all_kinds="All types",
   url_ok="✓ reachable", url_dead="✗ unreachable", url_blocked="? blocks scripts", url_unchecked="not checked",
   featured_only="★ Landmarks only", featured_tip="landmark / flagship work", preprint_link="preprint", act_stable="Mature (infrequent updates)",
-  oss_by_dir="Open source by direction", oss_norepo_dirs="Experimental directions without code repositories", no_repo_badge="no code repos",
-  no_repo_default="Mainly wet-lab / experimental work; code repositories are usually not released.",
-  alt_resources="Non-code resources (datasets, protocols, data portals, biobanks):",
+  oss_by_dir="Open source by direction", oss_norepo_dirs="Research resources by direction", no_repo_badge="no code repos",
+  no_repo_default="No repository was included for this direction.",
+  alt_resources="Related resources",
   repos_n="{n} repos", repos_none="no repository included",
-  desc_oss_none="The directions covered are mainly experimental and usually do not release code, so no GitHub repositories are listed; datasets, protocols and portals per direction are shown below.",
+  desc_oss_none="Resources are grouped by research direction.",
   footer="Compiled from public sources (checked {check}). Mind the 'self-reported' / 'unverified' labels; cite original sources."),
 }
 DEFAULT_LEVELS = {"zh": ["原型/基准", "论文或开源系统", "高影响力发表或实验验证", "产品化/规模化应用"],
                   "en": ["prototype/benchmark", "paper or open-source system", "high-impact publication or validated result", "product/deployment"]}
 
+LABELS["zh"].update(sec_evidence="研究发现与证据", sec_explore="研究图谱", sec_summary="摘要",
+                    stat_peer="同行评审", stat_repos="开源项目", stat_works="代表性工作")
+LABELS["en"].update(sec_evidence="Findings and evidence", sec_explore="Research atlas", stat_repos="Repositories")
 errors, warnings = [], []
 
 
@@ -173,7 +177,7 @@ def fetch_world(no_download=False, res="110m"):
             req = urllib.request.Request(u, headers={"User-Agent": "research-survey-html"})
             data = urllib.request.urlopen(req, timeout=60).read()
             json.loads(data)
-            open(p, "wb").write(data)
+            Path(p).write_bytes(data)
             return p
         except Exception as e:  # try mirror
             print(f"[build]   failed: {e}")
@@ -191,7 +195,7 @@ def normalise_world(path, merge=None, drop=("AQ",)):
 
     merge: {"TW": "CN"} folds one feature's geometry into another; drop: codes to remove
     (Antarctica by default, which otherwise wastes vertical space)."""
-    g = json.load(open(path, encoding="utf-8"))
+    g = json.loads(Path(path).read_text(encoding="utf-8"))
     merge = merge or {}
     drop = set(drop or ())
     feats = {}
@@ -277,16 +281,21 @@ def _outside(date, tr):
 
 def validate(meta, works, teams, repos, events, portals=()):
     dk = [d["key"] for d in meta.get("directions", [])]
+    if len(dk) != len(set(dk)):
+        err("duplicate direction key")
     if not dk:
         err("meta.directions is empty")
+    for key in dk:
+        if not isinstance(key, str) or not re.fullmatch(r"[\w-]+", key):
+            err(f"invalid direction key {key!r}")
     raw_tr = meta.get("time_range")
     if raw_tr not in (None, {}, "") and not isinstance(raw_tr, dict):
         err("meta.time_range must be an object {start, end} (omit it when the user set no time range)")
     tr = get_time_range(meta)
     for k, v in tr.items():
-        if not DATE_RE.match(v):
+        if not valid_date(v):
             err(f"meta.time_range.{k} must be YYYY, YYYY-MM or YYYY-MM-DD")
-    if tr.get("start") and tr.get("end") and tr["start"] > tr["end"]:
+    if tr.get("start") and tr.get("end") and tr["start"] > (tr["end"] + "-12-31")[:10]:
         err("meta.time_range.start is after meta.time_range.end")
     no_repo = set()
     for i, d in enumerate(meta.get("directions", [])):
@@ -322,13 +331,10 @@ def validate(meta, works, teams, repos, events, portals=()):
                 warn(f"{tag}: primary_dir '{w['primary_dir']}' is not in dirs (it is added to the work's directions)")
         if w.get("found_via") is not None and not isinstance(w["found_via"], (list, str)):
             err(f"{tag}: found_via must be a list of strategy tags (e.g. [\"kw:pubmed\", \"snowball:refs\"])")
-        if w.get("date") and not DATE_RE.match(w["date"]):
+        if w.get("date") and not valid_date(w["date"]):
             err(f"{tag}: date must be YYYY, YYYY-MM or YYYY-MM-DD")
         elif tr and _outside(w.get("date", ""), tr):
             warn(f"{tag}: date {w['date']} is outside the user-specified meta.time_range")
-        c = w.get("country", "")
-        if c and c not in COUNTRIES:
-            warn(f"{tag}: country '{c}' not in countries.py (add it for a Chinese label)")
         key = w.get("arxiv") or w.get("doi") or w.get("url")
         if key in seen:
             warn(f"{tag}: duplicate of {seen[key]} ({key})")
@@ -350,12 +356,10 @@ def validate(meta, works, teams, repos, events, portals=()):
             warn(f"{tag}: date {w['date']} is after check_date (issue date in the future? use the online date)")
     for i, t in enumerate(teams):
         tag = f"teams[{i}] {t.get('name', '?')}"
-        for k in ("name", "country", "type", "dirs"):
+        for k in ("name", "type", "dirs"):
             if not t.get(k):
                 err(f"{tag}: missing '{k}'")
-        if t.get("country") and t["country"] not in COUNTRIES:
-            warn(f"{tag}: country '{t['country']}' not in countries.py")
-        if not 1 <= int(t.get("progress", 0) or 0) <= 4:
+        if str(t.get("progress")) not in ("1", "2", "3", "4"):
             err(f"{tag}: progress must be 1-4")
         for d in as_list(t.get("dirs")):
             if d not in dk:
@@ -365,7 +369,9 @@ def validate(meta, works, teams, repos, events, portals=()):
         for k in ("date", "title", "url"):
             if not e.get(k):
                 err(f"{tag}: missing '{k}'")
-        if e.get("date") and tr and _outside(e["date"], tr):
+        if e.get("date") and not valid_date(e["date"]):
+            err(f"{tag}: invalid date")
+        elif e.get("date") and tr and _outside(e["date"], tr):
             warn(f"{tag}: date {e['date']} is outside the user-specified meta.time_range")
         if phases and e.get("phase") not in phases:
             warn(f"{tag}: phase '{e.get('phase')}' not in meta.phases")
@@ -381,27 +387,10 @@ def validate(meta, works, teams, repos, events, portals=()):
         for d in as_list(p.get("dirs")):
             if d not in dk:
                 err(f"{tag}: unknown direction '{d}'")
-    n_leaves = int(meta.get("tree_leaves", 4))
-    if meta.get("tree_cross", "fill") not in ("fill", "none"):
-        err('meta.tree_cross must be "fill" (cross-tagged works fill free tree slots) or "none"')
-    if meta.get("tree_featured_overflow", "show") not in ("show", "cap"):
-        err('meta.tree_featured_overflow must be "show" (draw all primary landmarks) or "cap" (at most tree_leaves)')
-    for k in dk:
-        nf = sum(1 for w in works if w.get("featured") and primary_dir(w) == k)
-        nx = sum(1 for w in works if w.get("featured") and k in as_list(w.get("dirs")) and primary_dir(w) != k)
-        if nf > n_leaves:
-            if meta.get("tree_featured_overflow", "show") == "cap":
-                warn(f"direction {k}: {nf} featured works with primary direction {k} but tree_leaves={n_leaves} and "
-                     f"tree_featured_overflow=cap: only the first {n_leaves} (by date) are drawn, the rest are counted in '+N'")
-            else:
-                warn(f"direction {k}: {nf} featured works with primary direction {k} > tree_leaves={n_leaves}: all are drawn "
-                     f"(the branch exceeds the cap; set tree_featured_overflow=cap or un-feature some to keep it at {n_leaves})")
-        if not nf and nx:
-            warn(f"direction {k}: no featured work has {k} as its PRIMARY direction ({nx} cross-tagged ones only fill free "
-                 f"slots); mark this direction's own landmarks, or put {k} first in their dirs / set primary_dir")
-    if works and not any(w.get("featured") for w in works):
-        warn("no work has featured=true: tree leaves are picked automatically "
-             f"(tree_sort={meta.get('tree_sort', 'auto')}); mark landmark/flagship works with \"featured\": true")
+    if works and not any(w.get("featured") or w.get("landmark") for w in works):
+        warn("No explicit landmarks. Review guide selections before delivery.")
+    if any(k in meta for k in ("tree_sort","tree_leaves","tree_cross","tree_featured_overflow")):
+        warn("Legacy tree settings ignored. All primary landmarks remain visible in the reading guide.")
     # NB: a direction with zero repos is fine (no warning) — many directions, e.g. wet-lab ones, publish no code
     for i, r in enumerate(repos):
         if not r.get("repo") or "/" not in r["repo"]:
@@ -422,7 +411,12 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
     check_d = dt.date.fromisoformat(check)
     th = meta.get("activity_thresholds", [30, 90, 365])
     acts = L["act"]
+    used_keys = set()
     for w in works:
+        w["id"] = work_id(w)
+        w["citationYear"] = citation_date(w)[:4]
+        w["bib"] = to_bib(w, key_for(w, used_keys))
+        w["ris"] = to_ris(w)
         w["primary"] = primary_dir(w)
         ds = as_list(w["dirs"])
         if w["primary"] and w["primary"] not in ds:
@@ -437,11 +431,14 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
         w["featured"] = bool(w.get("featured") or w.get("landmark"))
         if w.get("preprint_doi") and not w.get("preprint_url"):
             w["preprint_url"] = "https://doi.org/" + norm_doi(w["preprint_doi"])
+    from guides import make_guides, publication_events
+    guides = make_guides(meta, works, lang)
+    publication_events(meta, works, events, lang, check)
     for t in teams:
         t["dirs"] = ";".join(as_list(t["dirs"]))
         t["works"] = "; ".join(as_list(t.get("works"))) if isinstance(t.get("works"), list) else t.get("works", "")
         t["progress"] = int(t["progress"])
-        t["regionLabel"] = t.get("region") or COUNTRIES.get(t["country"], (t["country"], t["country"]))[0 if lang == "zh" else 1]
+        t.setdefault("country", "")
         t.setdefault("ach", "")
     out_repos = []
     for r in repos:
@@ -460,10 +457,10 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
             tag = rel["tag"]
             rel_s = (tag[:22] + ("…" if len(tag) > 22 else "")) + (f" ({rel.get('date', '')[:10]})" if rel.get("date") else "")
         lic = r.get("license_note") or r.get("license") or L["lic_none"]
-        out_repos.append(dict(repo=r.get("canonical") or r["repo"], stars=int(r["stars"]), forks=int(r.get("forks") or 0),
+        out_repos.append(dict(fetched_at=r.get("fetched_at", ""), fetch_status=r.get("fetch_status", ""), repo=r.get("canonical") or r["repo"], stars=int(r["stars"]), forks=int(r.get("forks") or 0),
                               license=lic, last=last or "—", days=days, act=act, actIdx=acts.index(act), rel=rel_s,
                               actLabel=act_label, stable=act_label != act,
-                              cat=r.get("cat", "—"), what=r.get("what") or r.get("description", ""),
+                              cat=str(r.get("cat") or "").strip() or "—", what=r.get("what") or r.get("description", ""),
                               arch=r.get("arch", ""), run=r.get("run", ""), deps=r.get("deps", ""), lim=r.get("lim", ""),
                               archived=bool(r.get("archived")), dirs=";".join(as_list(r.get("dirs")))))
     out_repos.sort(key=lambda x: -x["stars"])
@@ -475,9 +472,11 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
         if u and u not in seen:
             seen.add(u)
             refs.append(dict(t=t, l=u, n=n))
-    for w in sorted(works, key=lambda x: x["date"]):
+    for w in works:
         add(w.get("title") or w["name"], w["url"], w["status"])
+        w["refNumber"] = next(i for i,r in enumerate(refs, 1) if r["l"] == w["url"])
     for e in sorted(events, key=lambda x: x["date"]):
+        e["dirs"] = ";".join(as_list(e.get("dirs")))
         add(e["title"], e["url"], e["date"])
     out_portals = []
     for p in portals:
@@ -511,8 +510,6 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
     cats = meta.get("event_categories", {})
     for i, c in enumerate(sorted({e.get("cat", "") for e in events} - set(cats))):
         cats[c] = PALETTE[(i + 3) % len(PALETTE)]
-    names = {c: (v[0] if lang == "zh" else v[1]) for c, v in COUNTRIES.items()}
-    names.update(meta.get("country_names", {}))
     cnt_team = collections.Counter(t["country"] for t in teams if t["country"])
     cnt_work = collections.Counter(w["country"] for w in works if w["country"])
     tr = get_time_range(meta)  # no time range -> chart axis spans the data's own years
@@ -523,20 +520,17 @@ def derive(meta, works, teams, repos, events, lang, portals=()):
     # period: explicit meta.period wins; otherwise pick by the span (long histories -> years)
     span = y1 - y0 + 1
     period = meta.get("period") or ("year" if span > 6 else "quarter" if span <= 1 else "half")
-    # taxonomy-tree leaf selection (see template.html pick()): primary-direction landmarks first, then the
-    # direction's own works by tree_sort, then cross-tagged works only for free slots, "+N" for the rest
-    ts = meta.get("tree_sort", "auto")
-    if ts == "auto":
-        ts = "citations" if any(w.get("citations") for w in works) else ("recent" if tr else "spread")
     levels = meta.get("progress_levels") or DEFAULT_LEVELS.get(lang, DEFAULT_LEVELS["zh"])
-    radar = meta.get("radar_countries") or [c for c, _ in cnt_team.most_common(3)]
+    radar = meta.get("radar_countries") or []
     data = dict(works=works, teams=teams, events=events, repos=out_repos, dirs=dirs, phases=meta.get("phases", []),
-                cats=cats, names=names, cntTeam=cnt_team, cntWork=cnt_work, refs=refs, L=L, levels=levels,
-                years=[y0, y1], period=period, radar=radar, treeSort=ts, portals=out_portals,
+                locationPolicy=meta.get("location_policy", ""),
+                regionNames=COUNTRIES, customNames=meta.get("country_names", {}),
+                cats=cats, cntTeam=cnt_team, cntWork=cnt_work, refs=refs, L=L, levels=levels,
+                years=[y0, y1], period=period, radar=radar, guides=guides, portals=out_portals,
+                startDirection=meta.get("start_direction"), editionYear=check[:4],
                 portalsChecked=max((p["url_checked"] for p in out_portals if p["url_checked"]), default=""),
                 taxRoot=meta.get("taxonomy_root") or meta.get("title", ""), topN=int(meta.get("repo_top_n", 30)),
-                treeLeaves=int(meta.get("tree_leaves", 4)), treeCross=meta.get("tree_cross", "fill"),
-                treeOverflow=meta.get("tree_featured_overflow", "show"), mapCenter=meta.get("map", {}).get("center"),
+                mapCenter=meta.get("map", {}).get("center"),
                 mapZoom=meta.get("map", {}).get("zoom", 1.2))
     return data, L, check, th, levels
 
@@ -546,7 +540,10 @@ def esc(s):
     return html.escape(str(s or ""), quote=True)
 
 
-def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
+def render(d, out, world_arg=None, echarts_arg=None, no_download=False, strict=False, no_map=False,
+           verify_report=False, screened="screening.csv", search_root=None):
+    errors.clear()
+    warnings.clear()
     meta = load(d, "meta.json", None)
     if meta is None:
         sys.exit("meta.json is required")
@@ -556,14 +553,57 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     repos = [] if all_norepo and not os.path.exists(os.path.join(d, "repos.json")) else load(d, "repos.json", [])
     events = load(d, "timeline.json", [])
     portals = load(d, "portals.json", []) if os.path.exists(os.path.join(d, "portals.json")) else []
-    validate(meta, works, teams, repos, events, portals)
+    analysis = load(d, "analysis.json", {}) if os.path.isfile(os.path.join(d, "analysis.json")) else {}
+    from fulltext import report_queue, list_requests, request_csv, uploads
+    if verify_report:
+        strict = True
+    # Receipts refer to the source records before date normalization.
+    original_works = [dict(w) for w in works]
+    check_publications(works, meta, err, warn, strict)
+    check_analysis(analysis, works, err, warn, strict)
+    requests, pending = [], 0
+    if not errors:
+        try:
+            requests, pending = report_queue(d, original_works, analysis)
+        except ValueError as exc:
+            err(f"fulltext_requests.json: {exc}")
+    if strict and not works:
+        err("cannot publish an empty survey")
+    for r in repos:
+        if r.get("fetch_status"):
+            warn(f"{r.get('repo')}: refresh failed, retaining previous snapshot")
+    if not errors:
+        validate(meta, works, teams, repos, events, portals)
+    if strict:
+        for w in works:
+            if _outside(w.get("date", ""), get_time_range(meta)):
+                err(f"{w.get('name')}: outside requested time range")
+    lang = meta.get("lang", "zh-CN")[:2]
+    if not errors:
+        from reconcile import reconcile, write_report
+        try:
+            review = reconcile(Path(d), original_works, repos, screened, search_root)
+            if review["active"] and not verify_report:
+                write_report(d, review)
+            elif not review["active"] and not verify_report:
+                from geography import write_geography
+                write_geography(d, review["geography"])
+                warn("Legacy project without per-work resource review. Run survey.py reconcile.")
+            checks = review
+            for problem in checks["issues"]:
+                (err if strict else warn)(problem)
+            for problem in checks["warnings"]:
+                warn(problem)
+            data, L, check, th, levels = derive(meta, works, teams, repos, events, lang, portals)
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            err(str(exc))
     for w in warnings:
         print("[warn]", w)
     fv = collections.Counter(t.split(":")[0] for w in works for t in as_list(w.get("found_via")))
     if fv:
         n_fv = sum(1 for w in works if as_list(w.get("found_via")))
         print(f"[info] found_via recorded for {n_fv}/{len(works)} works; strategies: "
-              + ", ".join(f"{k}={v}" for k, v in fv.most_common()) + " (state them in narrative/scope.html)")
+              + ", ".join(f"{k}={v}" for k, v in fv.most_common()) + " (see out/coverage.md after audit)")
         if set(fv) <= {"kw", "db"}:
             print("[info] only keyword search is recorded in found_via: add tool-name queries, snowballing and "
                   "portal/repo mining, and measure recall (references/literature-search.md §1b)")
@@ -577,34 +617,82 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     if out is None:
         print("[check] data OK")
         return
-    lang = meta.get("lang", "zh-CN")[:2]
-    data, L, check, th, levels = derive(meta, works, teams, repos, events, lang, portals)
+    if review["active"]:
+        data["review"] = dict(targets=review["targets"], followup=review["followup"],
+                              issues=len(review["issues"]), reading=review.get("reading", {}),
+                              selection=review.get("selection_note", ""),
+                              batches=len(review["retrieval"]["batches"]))
+        for w, row in zip(data["works"], review["works"]):
+            w["availability"] = {k: row[k] for k in ("status", "note", "links", "source", "checked")}
+            w["changes"] = [c["decision"] for c in review.get("changes", [])
+                            if c["work"] == w["id"] and c.get("decision", {}).get("effect") not in (None, "unrelated")]
+
+    data["analysis"] = dict(analysis, flow=review["flow"]) if "flow" in review else analysis
+    data["requests"] = requests
+    if requests:
+        data["requestCSV"] = request_csv(uploads(requests))
+    data["checkDate"] = meta.get("check_date") or ""
+    data["lang"] = lang
+    plan = load(d, "plan.json", {}) if (Path(d)/"plan.json").is_file() else {}
+    if plan.get("mode"):
+        from pacing import profile
+        survey = data["survey"] = profile(plan)
+        batches = review["retrieval"]["batches"]
+        survey["providers"] = dict(collections.Counter(str(row["source"]) for row in batches))
+        survey["previous_attempts"] = len(review["retrieval"].get("earlier_problems", []))
+    mp = meta.get("map", {})
+    # A local file or explicit opt-in also supports work-only projects.
+    want_map = teams or world_arg or mp.get("geojson") or mp.get("enabled")
+    data["mapEnabled"] = bool(want_map and (data["cntWork"] or data["cntTeam"])
+                              and not no_map and mp.get("enabled", True))
+    data["locales"] = {code: dict(labels) for code, labels in LABELS.items()}
+    if all_norepo and not repos:
+        for code, title in (("zh", "研究资源"), ("en", "Research resources")):
+            data["locales"][code]["sec_oss"] = title
+        if "sec_oss" not in meta.get("labels", {}):
+            L["sec_oss"] = data["locales"].get(lang, data["locales"]["zh"])["sec_oss"]
+    data["documentDates"] = any(w.get("venue_type") == "report" and not w.get("first_public_date") for w in works)
+    if data["documentDates"]:
+        for code, text in (("zh", "按方向、状态或记录年份筛选。点击详情查看证据。"),
+                           ("en", "Filter by direction, status or record year. Open details for evidence.")):
+            data["locales"][code]["desc_works"] = text
+        if "desc_works" not in meta.get("labels", {}):
+            L["desc_works"] = data["locales"].get(lang, data["locales"]["zh"])["desc_works"]
+        if "footer" not in meta.get("labels", {}):
+            L["footer"] = ("Sources checked {check}. Refer to the original records when citing."
+                           if lang == "en" else "资料核查日期为 {check}。引用时请核对原始记录。")
+
+    if verify_report:
+        from delivery import verify_delivery
+        try:
+            verify_delivery(Path(d), out, data, review, requests, pending)
+        except (ValueError, OSError) as exc:
+            sys.exit(f"[verify-report] {exc}")
+        print("[verify-report] HTML data and audit files agree")
+        return
 
     def narrative(name):
         p = os.path.join(d, "narrative", name + ".html")
-        return open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+        source = Path(p).read_text(encoding="utf-8") if os.path.exists(p) else ""
+        if name == "scope" and review["active"]:
+            # Batch reports made before the scope deduplication may contain a second copy.
+            raw = source.strip()
+            if raw.startswith("<p>") and raw.endswith("</p>") and review["followup"].startswith(html.unescape(raw[3:-4])):
+                return ""
+        return source
 
-    echarts = open(echarts_arg or os.path.join(HERE, "vendor", "echarts.min.js"), encoding="utf-8").read()
-    wp = world_arg or meta.get("map", {}).get("geojson")
+    echarts = Path(echarts_arg or os.path.join(HERE, "vendor", "echarts.min.js")).read_text(encoding="utf-8")
+    wp = world_arg or mp.get("geojson")
     if wp and not os.path.isabs(wp) and not os.path.exists(wp):
         wp = os.path.join(d, wp)
-    mp = meta.get("map", {})
-    world = normalise_world(wp or fetch_world(no_download, mp.get("resolution", "110m")), mp.get("merge"), mp.get("drop", ["AQ"]))
+    world = normalise_world(wp or fetch_world(no_download, mp.get("resolution", "110m")), mp.get("merge"), mp.get("drop", ["AQ"])) if data["mapEnabled"] else "null"
     on_map = set(re.findall(r'"name":"([^"]+)"', world))
     missing = sorted((set(data["cntTeam"]) | set(data["cntWork"])) - on_map)
-    if missing:
+    if missing and data["mapEnabled"]:
         print(f"[warn] counted but not drawable on this map: {missing} "
               f"(shown in bar chart/panel only; use \"map\": {{\"resolution\": \"50m\"}} or --world)")
 
     dir_css = "".join(f"--d-{k}:{v['color']};" for k, v in data["dirs"].items())
-    dir_cards = "".join(
-        f'<div class="dcard" style="--c:{v["color"]}"><div class="dh"><span class="dk">{esc(k)}</span><h3>{esc(v["name"])}</h3>'
-        f'<span class="den">{esc(v["en"])}</span></div><p>{v["summary"]}</p>'
-        + (f'<p class="dchal"><b>{L["main_challenge"]}</b>{v["challenges"]}</p>' if v["challenges"] else "")
-        + (f'<p class="legend-note"><span class="tag nrb">{esc(L["no_repo_badge"])}</span> {esc(v["no_repo_note"] or L["no_repo_default"])}</p>'
-           if v.get("repo_expected") is False else "")
-        + f'<a class="dlink" href="#works" onclick="filterDir(\'{esc(k)}\')">{L["see_works"]}</a></div>'
-        for k, v in data["dirs"].items())
     phase_cards = "".join(
         f'<div class="phase" data-ph="{esc(p["key"])}" onclick="setPhase(\'{esc(p["key"])}\')"><div class="pn">{esc(p["key"])}</div>'
         f'<h4>{esc(p["title"])}</h4><p>{esc(p.get("desc", ""))}</p></div>' for p in data["phases"])
@@ -614,7 +702,7 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     subs = {
         "LANG": esc(meta.get("lang", "zh-CN")), "TITLE": esc(meta.get("title", "Research Survey")),
         "TITLE_HTML": meta.get("title_html") or esc(meta.get("title", "")), "KICKER": esc(kicker),
-        "SUBTITLE": meta.get("subtitle", ""), "DIRCSS": dir_css, "DIRCARDS": dir_cards, "PHASES": phase_cards,
+        "SUBTITLE": meta.get("subtitle", ""), "DIRCSS": dir_css, "PHASES": phase_cards,
         "SUMMARY": narrative("summary"), "SCOPE": narrative("scope"), "CHALLENGES": narrative("challenges"),
         "CAVEATS": narrative("caveats"),
         "FOOTER": meta.get("footer") or L["footer"].format(check=check),
@@ -625,7 +713,12 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
     for k, v in L.items():
         if isinstance(v, str):
             subs.setdefault("L_" + k, v)
-    tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
+    tpl = Path(HERE, "template.html").read_text(encoding="utf-8")
+    for key, asset in (("READER_CSS", "reader.css"), ("READER_JS", "reader.js"),
+                       ("GEOGRAPHY_CSS", "geography.css"), ("GEOGRAPHY_JS", "geography.js"),
+                       ("REPOSITORIES_JS", "repositories.js"),
+                       ("EDITION_JS", "edition.js"), ("GUIDE_CSS", "guide.css"), ("GUIDE_JS", "guide.js"), ("YEARS_JS", "years.js")):
+        subs[key] = Path(HERE, asset).read_text(encoding="utf-8")
     outh = re.sub(r"\{\{([A-Za-z_0-9]+)\}\}", lambda m: str(subs.get(m.group(1), m.group(0))), tpl)
     left = re.findall(r"\{\{[A-Za-z_0-9]+\}\}", outh)
     if left:
@@ -635,7 +728,9 @@ def render(d, out, world_arg=None, echarts_arg=None, no_download=False):
                 .replace("/*WORLD*/", world)
                 .replace("/*DATA*/", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    open(out, "w", encoding="utf-8").write(outh)
+    Path(out).write_text(outh, encoding="utf-8")
+    if (Path(d)/"fulltext_requests.json").is_file():
+        list_requests(Path(d), requests, pending, destination=Path(out).parent/"fulltext", quiet=True)
     print(f"[build] works={len(works)} teams={len(teams)} repos={len(data['repos'])} events={len(events)} portals={len(portals)} "
           f"refs={len(data['refs'])} -> {out} ({len(outh)/1e6:.2f} MB)")
 
@@ -652,8 +747,13 @@ if __name__ == "__main__":
     ap.add_argument("--check", action="store_true", help="validate data only")
     ap.add_argument("--world", help="GeoJSON path (default: Natural Earth 110m, downloaded & cached)")
     ap.add_argument("--echarts", help="path to echarts.min.js (default: scripts/vendor/echarts.min.js)")
+    ap.add_argument("--verify-report", action="store_true", help="compare existing output without writing")
+    ap.add_argument("--screened", default="screening.csv")
+    ap.add_argument("--search-root", help="parent search project for a full-text revision")
     ap.add_argument("--no-download", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="validate verification and evidence before publication")
+    ap.add_argument("--no-map", action="store_true", help="omit world map and skip GeoJSON download")
     a = ap.parse_args()
     if not a.check and not a.out:
         a.out = os.path.join(a.data_dir, "survey.html")
-    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download)
+    render(a.data_dir, None if a.check else a.out, a.world, a.echarts, a.no_download, a.strict, a.no_map, a.verify_report, a.screened, a.search_root)

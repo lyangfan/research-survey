@@ -70,17 +70,19 @@ import time
 import urllib.error
 import urllib.parse
 
+from citation_index import has_title
 from common import (PREPRINT_SERVER_RE, clean_title, dedup_key, get_json, is_preprint_doi, is_rxiv_doi, norm_arxiv,
                     norm_doi, norm_title, preprint_server, read_records, surname_key, write_jsonl, log, today)
 from work_names import truncate_words
+from common import conflicting_ids, distinct_taxa, norm_pmid
 
 PREPRINT_VENUES = re.compile(PREPRINT_SERVER_RE.pattern + r"|openreview\.net$|^$", re.I)
 # fields that describe the preprint itself and must not leak into the journal record when merging
-PREPRINT_ONLY = {"is_preprint", "epmc_src", "epmc_id", "status", "venue", "url", "types", "type", "version",
+PREPRINT_ONLY = {"oa_urls", "is_preprint", "epmc_src", "epmc_id", "status", "venue", "url", "types", "type", "version",
                  "versions", "published", "published_journal", "published_pmid", "published_ref", "published_date",
                  "is_preprint_of", "category", "date_first", "date_epub", "date_print", "date_v1", "date_latest",
                  "date_note", "url_latest", "server", "venue_type", "doi", "pmid", "pmcid", "citations", "date",
-                 "title", "journal_ref", "relation", "has_preprint", "preprint_epmc_ids"}
+                 "title", "journal_ref", "date_online", "issue", "volume", "pages", "relation", "has_preprint", "preprint_epmc_ids"}
 
 
 def is_preprint_rec(r):
@@ -114,6 +116,10 @@ def guess_status(r):
 
 
 def _merge_same(m, r):
+    if m.get("pmid") and r.get("pmid") and m["pmid"] != r["pmid"]:
+        m.setdefault("review_alerts", []).append(dict(type="Conflicting PMIDs", values=[m["pmid"], r["pmid"]]))
+    if r.get("review_alerts"):
+        m["review_alerts"] = [x for x in m.get("review_alerts", []) if x not in r["review_alerts"]] + r["review_alerts"]
     for kk, vv in r.items():
         if vv and not m.get(kk):
             m[kk] = vv
@@ -121,7 +127,7 @@ def _merge_same(m, r):
         m["date"] = r["date"]  # first public date
     if r.get("venue") and PREPRINT_VENUES.search(m.get("venue") or "") and not PREPRINT_VENUES.search(r["venue"]):
         m["venue"] = r["venue"]  # prefer a real venue over "arXiv.org" / S2's "bioRxiv"
-    for k in ("is_preprint_of", "has_preprint", "preprint_epmc_ids", "found_via"):
+    for k in ("is_preprint_of", "has_preprint", "preprint_epmc_ids", "found_via", "query_ids", "seeds", "oa_urls"):
         if r.get(k):
             m[k] = sorted(set(m.get(k) or []) | set(r[k] if isinstance(r[k], list) else [r[k]]))
     m["sources"] = sorted(set(m["sources"]) | set(r.get("sources") or [r.get("source", "?")]))
@@ -129,25 +135,36 @@ def _merge_same(m, r):
 
 def absorb(j, p, how):
     """Merge preprint record p into journal record j."""
+    if not j.get("preprint_date") and j.get("date"):
+        j.setdefault("edition_date_candidate", j["date"])
     pdoi = norm_doi(p.get("doi"))
+    if p.get("date_note") and not p.get("date_v1"):
+        j["preprint_date_note"] = p["date_note"]
+    if p.get("pmid"):
+        j["preprint_pmid"] = p["pmid"]
     pdate = str(p.get("date_v1") or p.get("date") or "")
     pre = dict(doi=pdoi, url=p.get("url") or (("https://doi.org/" + pdoi) if pdoi else ""), date=pdate,
                server=preprint_server(pdoi, p.get("venue") or "", p.get("url") or "") or p.get("server") or "",
                arxiv=p.get("arxiv") or "")
     lst = j.setdefault("_preprints", [])
+    if not lst and j.get("preprint_date"):
+        lst.append(dict(doi=j.get("preprint_doi", ""), date=j["preprint_date"], url=j.get("preprint_url", ""),
+                        server=j.get("preprint_server", ""), arxiv=j.get("arxiv", "")))
     lst.append(pre)
     lst.sort(key=lambda x: x["date"] or "9999")
     first = lst[0]
-    if first["doi"]:
-        j["preprint_doi"] = first["doi"]
+    j["preprint_doi"] = first["doi"]
     if first["url"]:
         j["preprint_url"] = first["url"]
     if first["date"]:
         j["preprint_date"] = first["date"]
     if first["server"]:
         j["preprint_server"] = first["server"]
-    if len([x for x in lst if x["doi"]]) > 1:
-        j["preprint_dois"] = [x["doi"] for x in lst if x["doi"]]
+    if len(lst) > 1:
+        j["preprint_dois"] = list(dict.fromkeys(x["doi"] for x in lst if x["doi"]))
+    for alert in p.get("review_alerts") or []:
+        if alert not in j.setdefault("review_alerts", []):
+            j["review_alerts"].append(alert)
     for k, v in p.items():  # fill gaps (authors, abstract, affiliations, arXiv ID …), never the identity fields
         if k not in PREPRINT_ONLY and not k.startswith("_") and v and not j.get(k):
             j[k] = v
@@ -157,6 +174,9 @@ def absorb(j, p, how):
         j["preprint_citations"] = (j.get("preprint_citations") or 0) + int(p["citations"] or 0)
     j["link_method"] = ";".join(sorted(set(filter(None, (j.get("link_method") or "").split(";"))) | {how}))
     j["sources"] = sorted(set(j["sources"]) | set(p["sources"]))
+    for key in ("query_ids", "seeds"):
+        if p.get(key):
+            j[key] = sorted(set(j.get(key) or []) | set(p[key]))
     if p.get("found_via"):
         j["found_via"] = sorted(set(j.get("found_via") or []) | set(p["found_via"]))
 
@@ -167,6 +187,10 @@ def to_stub(p, pubdoi, how, journal=""):
     p["preprint_date"] = str(p.get("date_v1") or p.get("date") or "")
     p["preprint_server"] = preprint_server(p["preprint_doi"], p.get("venue") or "", p.get("url") or "")
     p["doi"], p["url"] = pubdoi, "https://doi.org/" + pubdoi
+    if p.get("pmid"):
+        p["preprint_pmid"] = p["pmid"]
+    for k in ("date_online", "date_epub", "date_print", "volume", "issue", "pages", "pmid", "pmcid", "oa_urls"):
+        p.pop(k, None)
     p["venue"] = journal or p.get("published_journal") or ""
     for k in ("is_preprint", "epmc_src", "status", "server"):
         p.pop(k, None)
@@ -232,9 +256,12 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
     for f in files:
         flabel = file_label(f, fv_rules)
         for r in read_records(f):
-            if r.get("status") == "not_found" or not r.get("title"):
+            if not has_title(r):
                 continue
             r["doi"] = norm_doi(r.get("doi"))
+            if not r.get("doi") and "doi.org/" in str(r.get("url", "")):
+                r["doi"] = norm_doi(r.get("url"))
+            r["pmid"] = norm_pmid(r.get("pmid"))
             r["arxiv"] = norm_arxiv(r.get("arxiv") or "")
             r["title"] = clean_title(r.get("title"))
             if r.get("found_via") and not isinstance(r["found_via"], list):
@@ -257,7 +284,7 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
     for r in recs:
         t = norm_title(r.get("title"))
         m = seen.get((t, r["_pre"])) if len(t) > 15 else None
-        if m and not (m.get("doi") and r.get("doi") and m["doi"] != r["doi"]) and \
+        if m and not conflicting_ids(m, r) and not (m.get("doi") and r.get("doi") and m["doi"] != r["doi"]) and \
                 (not first_surname(m) or not first_surname(r) or first_surname(m) == first_surname(r)):
             _merge_same(m, r)
             continue
@@ -270,11 +297,16 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
     idx_doi = {r["doi"]: r for r in jour if r.get("doi")}
     idx_pmid = {str(r["pmid"]): r for r in jour if r.get("pmid")}
     has_pre = {}
+    # A curated journal record can already name its preprint under a different title.
+    # Do not settle conflicting reverse links by input order.
+    def remember(key, row):
+        if key and has_pre.setdefault(key, row) is not row:
+            has_pre[key] = None
     for j in jour:
-        for d in j.get("has_preprint") or []:
-            has_pre.setdefault(norm_doi(d), j)
+        for d in [j.get("preprint_doi"), *(j.get("preprint_dois") or []), *(j.get("has_preprint") or [])]:
+            remember(norm_doi(d), j)
         for e in j.get("preprint_epmc_ids") or []:
-            has_pre.setdefault("epmc:" + str(e), j)
+            remember("epmc:" + str(e), j)
     by_author, by_title = {}, {}
     for j in jour:
         by_author.setdefault(first_surname(j), []).append(j)
@@ -295,7 +327,14 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
         if tgt:
             link(p, tgt, "published-doi")
             continue
-        tgt = has_pre.get(p.get("doi") or "-") or has_pre.get("epmc:" + str(p.get("epmc_id") or "-"))
+        if pubs:
+            stubs.append((p, pubs[0], "published-doi"))
+            continue
+        matches = [has_pre[k] for k in (p.get("doi"), "epmc:" + str(p.get("epmc_id") or "-")) if k in has_pre]
+        if matches and (not matches[0] or any(j is not matches[0] for j in matches)):
+            p.setdefault("review_alerts", []).append(dict(type="Conflicting preprint links"))
+            continue
+        tgt = matches[0] if matches else None
         if tgt:
             link(p, tgt, "has-preprint" if p.get("doi") in has_pre else "europepmc")
             continue
@@ -306,7 +345,7 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
         # listed first on one version only)
         t = norm_title(p.get("title"))
         same = [j for j in by_title.get(t, []) if len(t) > 25 and author_set(j) & author_set(p)]
-        if len(same) == 1:
+        if len(same) == 1 and not conflicting_ids(p, same[0]):
             link(p, same[0], "fuzzy")
             same[0].setdefault("link_note", []).append(f"same title + shared author with {p.get('doi') or p.get('arxiv')}")
             continue
@@ -326,7 +365,8 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
             s = difflib.SequenceMatcher(None, t, norm_title(j.get("title"))).ratio()
             if s > score:
                 best, score = j, s
-        if best is not None and score >= fuzzy:
+        if (best is not None and score >= fuzzy and not conflicting_ids(p, best)
+                and not distinct_taxa(p.get("title"), best.get("title"))):
             link(p, best, "fuzzy")
             best.setdefault("link_note", []).append(
                 f"fuzzy {score:.2f} with {p.get('doi') or p.get('arxiv') or truncate_words(p.get('title') or '', 40)}")
@@ -335,9 +375,6 @@ def merge(files, fuzzy=0.90, link_online=False, link_max=500, fv_rules=None):
             p["possible_published"] = (
                 f"{best.get('doi') or truncate_words(best.get('title') or '', 60)} "
                 f"(title sim {score:.2f}, same first author — check)")
-        if pubs:
-            stubs.append((p, pubs[0], "published-doi"))
-            continue
         if link_online and p.get("doi") and n_online < link_max:
             n_online += 1
             d, how = online_link(p, cache)
@@ -400,13 +437,14 @@ if __name__ == "__main__":
         rules.append(tuple(x.split("=", 1)))
     recs = merge(a.files, a.fuzzy, a.link_online, a.link_max, rules)
     log(f"merged -> {len(recs)} unique records")
-    write_jsonl(a.out, recs)
+    if not (a.screened and a.works_draft and a.out == "candidates.jsonl"):
+        write_jsonl(a.out, recs)
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             w.writerow(["key", "include", "featured", "dirs", "title", "first_author", "date", "venue_guess", "status_guess",
                         "doi", "preprint_doi", "link_method", "possible_published", "arxiv", "pmid", "citations", "sources",
-                        "found_via", "url", "notes"])
+                        "found_via", "url", "notes", "reason"])
             sk = {"date": lambda x: str(x.get("date") or ""), "title": lambda x: (x.get("title") or "").lower(),
                   "citations": lambda x: int(x.get("citations") or 0)}[a.csv_sort]
             for r in sorted(recs, key=sk, reverse=a.csv_sort != "title"):
@@ -414,31 +452,43 @@ if __name__ == "__main__":
                             r.get("venue_guess"), r.get("status_guess"), r.get("doi"), r.get("preprint_doi", ""),
                             r.get("link_method", ""), r.get("possible_published", ""), r.get("arxiv"),
                             r.get("pmid", ""), r.get("citations", ""), "|".join(r["sources"]),
-                            ";".join(r.get("found_via") or []), r.get("url"), ""])
+                            ";".join(r.get("found_via") or []), r.get("url"), "", ""])
         log(f"screening sheet -> {a.csv} (fill include=1 and dirs=KEY;KEY; primary direction first)")
     if a.works_draft:
         if not a.screened:
             raise SystemExit("--works-draft needs --screened screening.csv")
-        keep = {row["key"]: row for row in csv.DictReader(open(a.screened, encoding="utf-8-sig")) if row.get("include", "").strip() == "1"}
+        with open(a.screened, encoding="utf-8-sig") as f:
+            keep = {row["key"]: row for row in csv.DictReader(f) if row.get("include", "").strip() == "1"}
+        missing = set(keep) - {dedup_key(r) for r in recs}
+        if missing:
+            raise SystemExit("Review stale screening decisions: " + ", ".join(sorted(missing)))
         draft = []
         for r in recs:
             row = keep.get(dedup_key(r))
             if not row:
                 continue
-            peer = r["status_guess"].startswith("peer")
+            peer = False  # metadata retrieval is not verification
+            pre = r.get("is_preprint", False)
             srv = "" if peer else (preprint_server(r.get("doi"), r.get("venue") or "", r.get("url") or "") or r.get("venue_guess") or "arXiv")
             fv = [x for x in re.split(r"[;|]\s*", row.get("found_via") or "") if x] or found_via_of(r)
             d = dict(name=r["title"], title=r["title"], dirs=[d for d in re.split(r"[;,]\s*", row.get("dirs", "")) if d],
                      featured=row.get("featured", "").strip() in ("1", "y", "yes", "true"),
                      inst="", country="", date=(r.get("date") or "")[:10],
-                     status=r["venue_guess"] if peer else f"{srv} 预印本", peer=peer,
-                     venue_type="journal" if peer else "preprint", venue=r.get("venue", "") if peer else srv,
+                     status=f"{srv} 预印本" if pre else "待核实 / Unverified", peer=peer,
+                     verification="preprint" if pre else "unverified", first_public_date=(r.get("date") or "")[:10],
+                     venue_type="preprint" if pre else "", venue=srv if pre else r.get("venue", ""),
                      authors=[x for x in r.get("authors", []) if x], doi=r.get("doi", ""), arxiv=r.get("arxiv", ""),
                      url=r.get("url") or (f"https://arxiv.org/abs/{r['arxiv']}" if r.get("arxiv") else ""),
-                     contrib="", found_via=fv, checked=today(), note="TODO: verify status/venue/date, fill inst/country/contrib")
-            for k in ("pmid", "preprint_doi", "preprint_url", "citations", "affiliation", "country_guess"):
+                     contrib="", found_via=fv, checked="", retrieved_at=r.get("checked") or today(), note="TODO: verify status/venue/date, fill inst/country/contrib")
+            for k in ("pmid", "pmcid", "oa_urls", "corporate_author", "preprint_doi", "preprint_url", "preprint_date", "preprint_dois", "link_method",
+                      "citations", "affiliation", "country_guess", "edition_date_candidate", "date_print",
+                      "volume", "issue", "pages", "seeds", "sources", "review_alerts", "query_ids", "preprint_pmid", "date_note", "preprint_date_note"):
                 if r.get(k):
                     d[k] = r[k]
+            if not pre and not str(r.get("link_method", "")).endswith("verify venue/date)"):
+                d["published_online"] = r.get("date_online") or r.get("date_epub") or r.get("published_date") or ""
             draft.append(d)
-        json.dump(draft, open(a.works_draft, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        os.makedirs(os.path.dirname(os.path.abspath(a.works_draft)), exist_ok=True)
+        with open(a.works_draft, "w", encoding="utf-8") as output:
+            json.dump(draft, output, ensure_ascii=False, indent=1)
         log(f"works draft ({len(draft)}) -> {a.works_draft}")

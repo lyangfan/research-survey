@@ -13,13 +13,13 @@ on keyword search alone (references/literature-search.md §1b).
   saturation  new records / new relevant records per round (--round LABEL[@DIR;DIR]=FILES in order),
               per direction. A round scoped with @DIRS (e.g. names@PLEIO) only counts for those
               directions; unscoped rounds count for all. A direction is "saturated" when >= 2 rounds
-              targeted it, it has >= --min-works (5) relevant works, and the last round added
+              targeted it, it has >= --min-works (5) relevant works, and both latest rounds each added
               < --threshold (default 5%) of its relevant works so far.
               Relevant = include=1 rows of a screening CSV (screen each round first), works.json,
               or a must list.
   coverage    for a finished data folder: per (primary) direction, how many works came from which
               strategy (works[].found_via), and — with --kw-pool — how many keyword search alone found.
-              Prints a Markdown table for narrative/scope.html.
+              Prints a Markdown table for the supporting audit files.
 
 Must-include list format (TSV or CSV, header recommended; '#' lines are comments):
   name    doi    title    dir    note
@@ -44,10 +44,12 @@ import difflib
 import glob
 import json
 import os
+from pathlib import Path
 import re
 import time
 import urllib.error
 
+from common import aliases, conflicting_ids, dedup_key, distinct_taxa
 from common import (log, log_lookup, log_query, norm_arxiv, norm_doi, norm_title, read_records, write_jsonl)
 
 NET_ERR = (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError)
@@ -55,7 +57,8 @@ NET_ERR = (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueErr
 
 # ---------------------------------------------------------------- IO
 def read_must(path):
-    txt = open(path, encoding="utf-8-sig").read()
+    with open(path, encoding="utf-8-sig") as f:
+        txt = f.read()
     lines = [l for l in txt.splitlines() if l.strip() and not l.lstrip().startswith("#")]
     if not lines:
         return []
@@ -93,6 +96,8 @@ def labeled(specs):
     for s in specs:
         label, _, files = s.partition("=") if "=" in s else (os.path.basename(s), "", s)
         fl = expand(files)
+        if any(not expand(part) for part in files.split(",")):
+            fl = []
         if not fl:
             log(f"[recall] WARNING: no files match {files!r} for {label}")
         out.append((label, fl))
@@ -103,9 +108,10 @@ def load_pool(files):
     recs = []
     for f in files:
         if f.endswith(".csv"):
-            for row in csv.DictReader(open(f, encoding="utf-8-sig")):
+            for row in csv.DictReader(Path(f).read_text(encoding="utf-8-sig").splitlines(keepends=True)):
                 recs.append(dict(title=row.get("title"), doi=row.get("doi"), pmid=row.get("pmid"), arxiv=row.get("arxiv"),
-                                 preprint_doi=row.get("preprint_doi"), include=row.get("include"), dirs=row.get("dirs")))
+                                 preprint_doi=row.get("preprint_doi"), include=row.get("include"), dirs=row.get("dirs"),
+                                 authors=[row.get("first_author") or ""], url=row.get("url"), date=row.get("date")))
         else:
             data = read_records(f)
             recs += data if isinstance(data, list) else []
@@ -113,33 +119,50 @@ def load_pool(files):
 
 
 # ---------------------------------------------------------------- matching
+
+
 class Index:
     def __init__(self, recs):
         self.ids, self.titles = {}, {}
+        self.records = recs
+        self.ambiguous = set()
         for i, r in enumerate(recs):
-            for d in [r.get("doi"), r.get("preprint_doi"), r.get("published")] + list(r.get("preprint_dois") or []):
-                d = norm_doi(d)
-                if d:
-                    self.ids.setdefault("doi:" + d, i)
-            if r.get("pmid"):
-                self.ids.setdefault("pmid:" + str(r["pmid"]).strip(), i)
-            ax = norm_arxiv(r.get("arxiv") or "")
-            if ax:
-                self.ids.setdefault("arxiv:" + ax, i)
+            for key in aliases(r):
+                if key in self.ids:
+                    self.ambiguous.add(key)
+                self.ids.setdefault(key, i)
             t = norm_title(r.get("title") or r.get("name"))
             if len(t) > 12:
                 self.titles.setdefault(t, i)
+            elif t and r.get("authors") and r["authors"][0] and not aliases(r):
+                # Never index short titles alone. Require a unique title+author key.
+                key = dedup_key(r)
+                if key in self.ids:
+                    self.ambiguous.add(key)
+                self.ids.setdefault(key, i)
         self.tlist = list(self.titles.items())
 
     def find(self, m, fuzzy=0.92):
-        for k in (("doi:" + m["doi"]) if m.get("doi") else None, ("pmid:" + m["pmid"]) if m.get("pmid") else None,
-                  ("arxiv:" + m["arxiv"]) if m.get("arxiv") else None):
-            if k and k in self.ids:
-                return self.ids[k], "id"
+        hits = {self.ids[k] for k in aliases(m) if k in self.ids}
+        if hits:
+            if len(hits) > 1 or self.ambiguous.intersection(aliases(m)):
+                return None, "ambiguous"
+            index = next(iter(hits))
+            if conflicting_ids(m, self.records[index]):
+                return None, "conflict"
+            return index, "id"
         t = norm_title(m.get("title"))
         if len(t) <= 12:
+            if t and m.get("authors") and m["authors"][0] and not aliases(m):
+                key = dedup_key(m)
+                if key in self.ids and key not in self.ambiguous:
+                    row = self.records[self.ids[key]]
+                    if (row["authors"][0] == m["authors"][0]
+                            and (m.get("url") or m.get("date"))
+                            and all(not m.get(k) or m[k] == row.get(k) for k in ("url", "date"))):
+                        return self.ids[key], "title+author"
             return None, ""
-        if t in self.titles:
+        if t in self.titles and not conflicting_ids(m, self.records[self.titles[t]]):
             return self.titles[t], "title"
         best, score = None, 0.0
         sm = difflib.SequenceMatcher(None, "", t)
@@ -148,6 +171,8 @@ class Index:
                 continue
             sm.set_seq1(tt)
             if sm.real_quick_ratio() < fuzzy or sm.quick_ratio() < fuzzy:
+                continue
+            if conflicting_ids(m, self.records[i]) or distinct_taxa(m.get("title"), self.records[i].get("title")):
                 continue
             s = sm.ratio()
             if s > score:
@@ -222,10 +247,19 @@ def pct(n, d):
 def cmd_recall(a):
     must = [m for m in read_must(a.must) if not m.get("status") or m["status"] in ("ok", "resolved_by_title")]
     pools = labeled(a.pool)
+    if not must or any(not f for _, f in pools):
+        raise SystemExit("recall requires an eligible reference set and matching files for every pool")
+    if len(set(k for k, _ in pools)) != len(pools):
+        raise SystemExit("duplicate pool labels")
     found = {}  # label -> set(idx of must)
     how = collections.defaultdict(dict)
     cum, cum_sets = set(), []
     for label, files in pools:
+        for path in files:
+            if os.path.isfile(path + ".state.json"):
+                state = json.loads(Path(path+".state.json").read_text(encoding="utf-8"))
+                if state.get("status") not in ("success", "empty"):
+                    raise SystemExit(f"{label}: incomplete query state for {path}")
         idx = Index(load_pool(files))
         hit = set()
         for i, m in enumerate(must):
@@ -238,7 +272,7 @@ def cmd_recall(a):
         cum_sets.append((label, set(cum)))
     dirs = sorted({m["dir"] or "—" for m in must})
     n = len(must)
-    print(f"\nmust-include recall ({n} verified works; matched by DOI/PMID/arXiv, then title)\n")
+    print(f"\nmust-include recall ({n} eligible references; matched by DOI/PMID/arXiv, then title)\n")
     print("| strategy | found | recall | cumulative | " + " | ".join(dirs) + " |")
     print("|---|---|---|---|" + "---|" * len(dirs))
     for (label, files), (_, cs) in zip(pools, cum_sets):
@@ -268,15 +302,23 @@ def relevant_set(path):
     """Relevant works with their direction: screening CSV (include=1), works.json, or a must list."""
     out = []
     if path.endswith(".csv"):
-        for row in csv.DictReader(open(path, encoding="utf-8-sig")):
+        for row in csv.DictReader(Path(path).read_text(encoding="utf-8-sig").splitlines(keepends=True)):
             if (row.get("include") or "").strip() == "1":
                 out.append(dict(doi=norm_doi(row.get("doi")), pmid=row.get("pmid") or "", arxiv=norm_arxiv(row.get("arxiv") or ""),
                                 title=row.get("title") or "", dir=(row.get("dirs") or "—").split(";")[0] or "—"))
+                # Never fuzzy-match a short title. Only reuse an intact key for the exact screened record.
+                author = row.get("first_author")
+                if author and row.get("title") and not row.get("preprint_doi") and not aliases(out[-1]):
+                    key = dedup_key(dict(title=row["title"], authors=[author]))
+                    if key == row.get("key"):
+                        out[-1].update(authors=[author], url=row.get("url"), date=row.get("date"))
     elif path.endswith(".json"):
-        for w in json.load(open(path, encoding="utf-8")):
+        for w in json.loads(Path(path).read_text(encoding="utf-8")):
             ds = w.get("dirs") if isinstance(w.get("dirs"), list) else str(w.get("dirs") or "").split(";")
             out.append(dict(doi=norm_doi(w.get("doi")), pmid=str(w.get("pmid") or ""), arxiv=norm_arxiv(w.get("arxiv") or ""),
                             title=w.get("title") or w.get("name") or "", dir=w.get("primary_dir") or (ds[0] if ds else "—")))
+            if w.get("authors") and not aliases(w):
+                out[-1].update(authors=w["authors"], url=w.get("url"), date=w.get("date"))
             if w.get("preprint_doi"):
                 out[-1]["alt"] = norm_doi(w["preprint_doi"])
     else:
@@ -285,24 +327,70 @@ def relevant_set(path):
 
 
 def rkey(r):
-    d = norm_doi(r.get("doi"))
-    return ("doi:" + d) if d else ("pmid:" + str(r["pmid"])) if r.get("pmid") else ("t:" + norm_title(r.get("title"))[:100])
+    d = norm_doi(r.get("published"))
+    return ("doi:" + d) if d else dedup_key(r)
+
+
+def saturated(history, minimum=5, threshold=0.05):
+    return len(history) >= 2 and all(total >= max(1, minimum) and new / total < threshold
+                                     for _, new, total in history[-2:])
 
 
 def cmd_saturation(a):
+    limits = {}
+    if getattr(a, "limits", None):
+        with open(a.limits, encoding="utf-8") as f:
+            limits = json.load(f)
+    blocked = set(limits.get("blocked", []))
+    partial = set(limits.get("partial_pools", []))
+    if getattr(a, "pending", False):
+        blocked.add("*")
     rounds = []
     for label, files in labeled(a.round):
         name, _, scope = label.partition("@")
-        rounds.append((name, set(x for x in re.split(r"[;,]", scope) if x), files))
+        directions = set(x for x in re.split(r"[;,]", scope) if x)
+        states = []
+        for path in files:
+            state_path = Path(path + ".state.json")
+            if not state_path.is_file():
+                states.append("legacy")
+                continue
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            states.append(state.get("status"))
+            if not limits and state.get("query"):
+                from retrieval import provider_gaps
+                q = state["query"]
+                if provider_gaps(q, state.get("mode", "standard"), state):
+                    partial.add(os.path.basename(path))
+                    blocked.update(directions or {q.get("direction") or "*"})
+        rounds.append((name, directions, files, states))
     rel = relevant_set(a.relevant) if a.relevant else []
     seen, rel_found = set(), set()
     dirs = sorted({r["dir"] for r in rel})
+    hist = collections.defaultdict(list)  # dir -> [(round, new, cumulative)] for rounds targeting it
+    if blocked:
+        print("NOT saturated — unresolved retrieval gaps or pending screening: " +
+              ("all directions" if "*" in blocked else ", ".join(sorted(blocked))))
+
+    def eligible(d):
+        return "*" not in blocked and d not in blocked and saturated(hist[d], a.min_works, a.threshold)
+
     print("\n| round | records | new records | " + ("new relevant | cumulative relevant | " if rel else "")
           + " | ".join(dirs) + (" |" if dirs else "|"))
     print("|---|---|---|" + ("---|---|" if rel else "") + "---|" * len(dirs))
-    hist = collections.defaultdict(list)  # dir -> [(round, new, cumulative)] for rounds targeting it
-    for name, scope, files in rounds:
+    used_files = set()
+    for name, scope, files, states in rounds:
+        paths = {os.path.realpath(path) for path in files}
+        truncated = any(os.path.basename(path) in partial for path in files)
         recs = load_pool(files)
+        if (not files or paths & used_files or any(s not in ("success", "empty", "legacy") for s in states)
+                or (not recs and set(states) != {"empty"})):
+            log(f"[saturation] invalid, repeated or incomplete round: {name}")
+            for d in dirs:
+                if not scope or d in scope:
+                    hist[d].clear()
+            continue
+        used_files.update(paths)
         keys = {rkey(r) for r in recs}
         new = keys - seen
         seen |= keys
@@ -322,11 +410,22 @@ def cmd_saturation(a):
             tot_d = sum(1 for r in rel if r["dir"] == d)
             nd = sum(1 for i in new_rel if rel[i]["dir"] == d)
             cd = sum(1 for i in rel_found if rel[i]["dir"] == d)
+            # Recovering previously skipped metadata is not a fresh low-yield search.
+            if name in ("citation-recovery", "retrieval-recovery"):
+                if nd:
+                    hist[d].clear()
+                    log(f"[saturation] {d}: {nd} newly matched via recovery. Restart low-yield checks.")
+                per.append(f"· +{nd}" if nd else "·")
+                continue
             if scope and d not in scope:
                 per.append(f"· +{nd}" if nd else "·")
                 continue
+            if truncated:
+                hist[d].clear()
+                per.append(f"+{nd} (incomplete)")
+                continue
             hist[d].append((name, nd, cd))
-            flag = " ✓sat" if len(hist[d]) > 1 and cd >= a.min_works and nd / cd < a.threshold else ""
+            flag = " ✓sat" if eligible(d) else ""
             per.append(f"+{nd} ({cd}/{tot_d}){flag}")
         print(f"| {name}{' @' + ','.join(sorted(scope)) if scope else ''} | {len(keys)} | {len(new)} | "
               + (f"{len(new_rel)} | {len(rel_found)}/{len(rel)} | " if rel else "") + " | ".join(per) + (" |" if per else "|"))
@@ -334,9 +433,10 @@ def cmd_saturation(a):
                   new_relevant=len(new_rel) if rel else "",
                   cumulative_relevant=f"{len(rel_found)}/{len(rel)}" if rel else "", kind="saturation")
     if rel:
-        sat = [d for d in dirs if len(hist[d]) > 1 and hist[d][-1][2] >= a.min_works
-               and hist[d][-1][1] / hist[d][-1][2] < a.threshold]
-        print(f"\nsaturated (>= 2 rounds targeted the direction, >= {a.min_works} relevant works found, and the last "
+        if any(name in ("citation-recovery", "retrieval-recovery") for name, _, _, _ in rounds):
+            print("\nRecovery batches do not count as low-yield searches. Newly matched directions restart their round count.")
+        sat = [d for d in dirs if eligible(d)]
+        print(f"\nsaturated (two consecutive low-yield rounds, >= {a.min_works} relevant works found, and each "
               f"round added < {a.threshold:.0%} of them): {', '.join(sat) or 'none'}")
         rest = [d for d in dirs if d not in sat]
         if rest:
@@ -346,8 +446,8 @@ def cmd_saturation(a):
 
 # ---------------------------------------------------------------- coverage
 def cmd_coverage(a):
-    works = json.load(open(os.path.join(a.data_dir, "works.json"), encoding="utf-8"))
-    meta = json.load(open(os.path.join(a.data_dir, "meta.json"), encoding="utf-8"))
+    works = json.loads((Path(a.data_dir)/"works.json").read_text(encoding="utf-8"))
+    meta = json.loads((Path(a.data_dir)/"meta.json").read_text(encoding="utf-8"))
     order = [d["key"] for d in meta.get("directions", [])]
     kw_idx = Index(load_pool(expand(a.kw_pool))) if a.kw_pool else None
     rows = collections.OrderedDict((k, collections.Counter()) for k in order)
@@ -405,6 +505,8 @@ if __name__ == "__main__":
     r.add_argument("--pool", action="append", required=True, help="LABEL=FILES (comma list, globs ok); repeat in order")
     r.add_argument("--out", help="per-work TSV")
     s = sub.add_parser("saturation", help="new (relevant) records per round, per direction")
+    s.add_argument("--limits", help="retrieval-limits.json from the same pool")
+    s.add_argument("--pending", action="store_true", help="incomplete screening blocks saturation")
     s.add_argument("--round", action="append", required=True, help="LABEL[@DIR;DIR]=FILES; repeat in order")
     s.add_argument("--relevant", help="screening CSV (include=1), works.json or a must list")
     s.add_argument("--threshold", type=float, default=0.05)

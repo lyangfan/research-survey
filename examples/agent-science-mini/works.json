@@ -26,7 +26,15 @@
   "url": "https://arxiv.org/abs/2408.06292",
   "contrib": "首个“想法-代码-实验-写作-自动审稿”全流程框架，基于人工模板，单篇成本<15美元。",
   "checked": "2026-10-01",
-  "note": "Nature 2026 版为另一篇系统论文（Towards end-to-end automation of AI research）"
+  "note": "Nature 2026 版为另一篇系统论文（Towards end-to-end automation of AI research）",
+  "id": "scientist",
+  "verification": "preprint",
+  "first_public_date": "2024-08",
+  "found_via": [
+   "manual:archive"
+  ],
+  "method": "基于模板的自动化实验与写作",
+  "use_case": "探索端到端研究流程"
  },
  {
   "name": "AI co-scientist / Co-Scientist",
@@ -100,7 +108,26 @@
   "url": "https://www.nature.com/articles/s41586-026-10644-y",
   "contrib": "基于Gemini的多智能体“生成-反思-锦标赛排名-进化”系统；AML药物重定位候选经体外实验验证，并在抗菌耐药机制上与未发表实验结论吻合。arXiv:2502.18864",
   "checked": "2026-10-01",
-  "note": "arXiv:2502.18864 (2025-02)；Nature 版标题据 Semantic Scholar"
+  "note": "期刊标题与卷期据 PubMed 42156544。",
+  "id": "co-scientist",
+  "verification": "published_verified",
+  "first_public_date": "2025-02",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://pubmed.ncbi.nlm.nih.gov/42156544/",
+  "publication_year": 2026,
+  "preprint_url": "https://arxiv.org/abs/2502.18864",
+  "published_online": "2026-05-19",
+  "preprint_date": "2025-02",
+  "volume": "655",
+  "issue": "8122",
+  "pages": "487-496",
+  "pmid": "42156544",
+  "method": "生成、反思与候选假设排序",
+  "strengths": "提出可进入实验环节的假设",
+  "limitations": "候选的排序表现不能代替实验复核。",
+  "use_case": "形成待验证的研究假设"
  },
  {
   "name": "PaperQA2：Language agents achieve superhuman synthesis",
@@ -130,7 +157,13 @@
   "doi": "",
   "url": "https://arxiv.org/abs/2409.13740",
   "contrib": "在文献问答、综述撰写（WikiCrow）与矛盾检测任务上达到或超过领域专家水平。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "paperqa",
+  "verification": "preprint",
+  "first_public_date": "2024-09",
+  "found_via": [
+   "manual:archive"
+  ]
  },
  {
   "name": "STORM",
@@ -155,9 +188,20 @@
   ],
   "arxiv": "2402.14207",
   "doi": "10.18653/v1/2024.naacl-long.347",
-  "url": "https://arxiv.org/abs/2402.14207",
+  "url": "https://aclanthology.org/2024.naacl-long.347/",
   "contrib": "通过多视角提问与模拟专家对话进行检索，自动撰写维基式长文，开源后成为热门深度研究框架。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "storm",
+  "verification": "published_verified",
+  "first_public_date": "2024-02",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://aclanthology.org/2024.naacl-long.347/",
+  "publication_year": 2024,
+  "preprint_url": "https://arxiv.org/abs/2402.14207",
+  "method": "多视角提问与检索",
+  "use_case": "检索与长文撰写"
  },
  {
   "name": "R&D-Agent",
@@ -194,7 +238,13 @@
   "doi": "",
   "url": "https://arxiv.org/abs/2505.14738",
   "contrib": "“研究(R)-开发(D)”双智能体协同的数据科学/量化研究自动化框架，开源仓库星标近1.5万。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "rd",
+  "verification": "preprint",
+  "first_public_date": "2025-05",
+  "found_via": [
+   "manual:archive"
+  ]
  },
  {
   "name": "AlphaEvolve",
@@ -233,7 +283,13 @@
   "doi": "",
   "url": "https://arxiv.org/abs/2506.13131",
   "contrib": "Gemini驱动的进化式编码智能体：4×4复数矩阵乘法48次乘法（56年来首次改进Strassen），并部署于Google数据中心调度、TPU设计等。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "evolve",
+  "verification": "preprint",
+  "first_public_date": "2025-05",
+  "found_via": [
+   "manual:archive"
+  ]
  },
  {
   "name": "CRESt",
@@ -281,7 +337,21 @@
   "contrib": "多模态知识+贝叶斯优化+机器人：3个月探索900+配方、3500次测试，发现八元素燃料电池催化剂。",
   "checked": "2026-10-01",
   "volume": "647",
-  "pages": "390-396"
+  "pages": "390-396",
+  "id": "crest",
+  "verification": "published_verified",
+  "first_public_date": "2025-09",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://pubmed.ncbi.nlm.nih.gov/40987343/",
+  "publication_year": 2025,
+  "published_online": "2025-09-23",
+  "pmid": "40987343",
+  "method": "多模态模型、贝叶斯优化与机器人实验",
+  "requirements": "材料数据与自动化实验条件",
+  "use_case": "多元素催化剂筛选",
+  "limitations": "依赖可重复的实验反馈。"
  },
  {
   "name": "MOOSE-Chem",
@@ -309,9 +379,25 @@
   ],
   "arxiv": "2410.07076",
   "doi": "",
-  "url": "https://arxiv.org/abs/2410.07076",
+  "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/51fd9a7d1706023cb9f8210cc6ac357c-Abstract-Conference.html",
   "contrib": "把化学假设发现分解为灵感检索-假设组合-排序，可在未见过的2024年论文上“重新发现”核心假设。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "moose",
+  "verification": "published_verified",
+  "first_public_date": "2024-10",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/51fd9a7d1706023cb9f8210cc6ac357c-Abstract-Conference.html",
+  "publication_year": 2025,
+  "preprint_url": "https://arxiv.org/abs/2410.07076",
+  "method": "检索灵感、提出假设、排序",
+  "datasets": [
+   "MOOSE-Chem benchmark"
+  ],
+  "conditions": "以 51 篇论文构成回溯评测",
+  "limitations": "重现既有结果不等于前瞻性发现。",
+  "use_case": "评估化学假设生成"
  },
  {
   "name": "MLE-bench",
@@ -338,14 +424,32 @@
    "Kevin Liu",
    "Leon Maksin",
    "Tejal Patwardhan",
-   "Lilian Weng",
-   "Aleksander Madry"
+   "Aleksander Madry",
+   "Lilian Weng"
   ],
   "arxiv": "2410.07095",
   "doi": "",
-  "url": "https://arxiv.org/abs/2410.07095",
+  "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html",
   "contrib": "75个Kaggle竞赛构成的ML工程基准；发布时o1-preview+AIDE在16.9%的竞赛中达到铜牌及以上。",
-  "checked": "2026-10-01"
+  "checked": "2026-10-01",
+  "id": "mle",
+  "verification": "published_verified",
+  "first_public_date": "2024-10",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html",
+  "publication_year": 2025,
+  "preprint_url": "https://arxiv.org/abs/2410.07095",
+  "datasets": [
+   "MLE-bench"
+  ],
+  "method": "在有评分规则的竞赛任务上评测",
+  "requirements": "竞赛数据、任务环境和计算资源",
+  "strengths": "竞赛结果有明确评价标准",
+  "limitations": "竞赛得分不能直接衡量开放式发现。",
+  "conditions": "75 项 Kaggle 竞赛，铜牌阈值",
+  "use_case": "评估机器学习工程能力"
  },
  {
   "name": "AI-Researcher",
@@ -368,9 +472,28 @@
    "Chao Huang"
   ],
   "arxiv": "2505.18705",
-  "doi": "",
-  "url": "https://arxiv.org/abs/2505.18705",
-  "contrib": "全自主“文献-实现-写作”系统并提出Scientist-Bench；仓库标注NeurIPS 2025。",
-  "checked": "2026-10-01"
+  "doi": "10.52202/085713-0320",
+  "url": "https://papers.nips.cc/paper_files/paper/2025/hash/0d904d300a105809a2114d727851e759-Abstract-Conference.html",
+  "contrib": "覆盖文献、假设、算法实现与写作，并提出 Scientist-Bench。",
+  "checked": "2026-10-01",
+  "id": "researcher",
+  "verification": "published_verified",
+  "first_public_date": "2025-05",
+  "found_via": [
+   "manual:archive"
+  ],
+  "verification_url": "https://papers.nips.cc/paper_files/paper/2025/hash/0d904d300a105809a2114d727851e759-Abstract-Conference.html",
+  "publication_year": 2025,
+  "preprint_url": "https://arxiv.org/abs/2505.18705",
+  "datasets": [
+   "Scientist-Bench"
+  ],
+  "method": "从文献阅读到实验和写作的多阶段协作",
+  "conditions": "引导式与开放式研究任务",
+  "limitations": "论文质量与实现成功率是不同的评测维度。",
+  "use_case": "评估端到端研究流程",
+  "cites": [
+   "scientist"
+  ]
  }
 ]

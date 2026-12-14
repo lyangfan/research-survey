@@ -1,0 +1,140 @@
+{
+ "claims": [
+  {
+   "text": "竞赛成绩衡量的是特定任务上的工程能力",
+   "summary": "在 MLE-bench 的 75 项竞赛中，表现最好的配置达到铜牌及以上水平的比例为 16.9%。结果只适用于原文的任务和设置。",
+   "evidence": [
+    {
+     "work": "mle",
+     "stance": "support",
+     "finding": "在原论文评测的配置中，o1-preview 与 AIDE 组合达到铜牌及以上水平的比例为 16.9%。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html",
+     "chart": {
+      "metric": "达到铜牌及以上水平的比例",
+      "unit": "%",
+      "rows": [
+       [
+        "o1-preview + AIDE",
+        16.9
+       ]
+      ],
+      "highlight": "o1-preview + AIDE"
+     }
+    }
+   ],
+   "focus": {
+    "order": 1,
+    "label": "竞赛评测",
+    "emphasis": "16.9%"
+   }
+  },
+  {
+   "text": "两种研究路线都用实验结果检验候选",
+   "summary": "Co-Scientist 团队在实验室检验部分假设，CRESt 把候选选择与机器人实验连接起来。两者均用实验结果判断候选。",
+   "evidence": [
+    {
+     "work": "co-scientist",
+     "stance": "support",
+     "finding": "原文报告了对部分候选的实验验证。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/42156544/"
+    },
+    {
+     "work": "crest",
+     "stance": "support",
+     "finding": "研究团队以自动化平台开展多元素电催化剂筛选。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/40987343/"
+    }
+   ],
+   "focus": {
+    "order": 2,
+    "label": "实验检验",
+    "emphasis": "实验结果"
+   },
+   "conditions": "案例分别涉及药物重定位和材料筛选。",
+   "limitations": "验证对象和判据不同，不能直接比较成功率。"
+  },
+  {
+   "text": "端到端系统已开始区分有引导任务和开放探索",
+   "summary": "AI-Researcher 将文献调研、算法实现与论文写作串联起来。配套的 Scientist-Bench 分别考察有引导的任务与开放探索。",
+   "evidence": [
+    {
+     "work": "researcher",
+     "stance": "support",
+     "finding": "论文摘要介绍了系统与两个任务类型。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://papers.nips.cc/paper_files/paper/2025/hash/0d904d300a105809a2114d727851e759-Abstract-Conference.html"
+    },
+    {
+     "work": "researcher",
+     "stance": "context",
+     "finding": "相关工作中的第 12 条文献指向 The AI Scientist。",
+     "level": "full_text",
+     "locator": "References [12]",
+     "url": "https://arxiv.org/html/2505.18705v1"
+    }
+   ]
+  }
+ ],
+ "debates": [
+  {
+   "text": "竞赛高分能否代表自主研究能力？",
+   "summary": "竞赛给出了清楚的工程能力指标。开放式任务还要考察选题和方法设计。这里比较两种评测口径，尚无同条件的优劣结论。",
+   "evidence": [
+    {
+     "work": "mle",
+     "stance": "support",
+     "finding": "标准化竞赛可以检验实现与调参表现。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/7e3767db483c942b883eb4f8cfb74e31-Abstract-Conference.html"
+    },
+    {
+     "work": "researcher",
+     "stance": "challenge",
+     "finding": "开放探索的任务定义涉及更广的能力，限制了竞赛结果的外推。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://papers.nips.cc/paper_files/paper/2025/hash/0d904d300a105809a2114d727851e759-Abstract-Conference.html"
+    }
+   ],
+   "focus": {
+    "order": 3,
+    "label": "能力边界",
+    "emphasis": "选题和方法设计"
+   }
+  }
+ ],
+ "gaps": [
+  {
+   "text": "回溯评测能否预测前瞻验证表现？",
+   "summary": "样本中的化学假设重发现与机器人实验采用不同任务，无法直接换算结果。",
+   "next_step": "建议在相同研究问题上预先记录候选排序，再比较后续验证结果。",
+   "risk": "不同任务的资源条件和反馈成本会影响可比性。",
+   "evidence": [
+    {
+     "work": "moose",
+     "stance": "context",
+     "finding": "基准来自 51 篇已有研究。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://proceedings.iclr.cc/paper_files/paper/2025/hash/51fd9a7d1706023cb9f8210cc6ac357c-Abstract-Conference.html"
+    },
+    {
+     "work": "crest",
+     "stance": "context",
+     "finding": "自动化材料筛选需要实验平台。",
+     "level": "abstract",
+     "locator": "Abstract",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/40987343/"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "work": "co-scientist",
+    "open_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13345910/",
+    "question": "哪些假设真正做过实验验证？核对验证对象、对照和适用范围。"
+  },
+  {
+    "work": "crest",
+    "question": "机器人平台在哪些环节需要人工介入？核对原文的实验流程和限制。"
+  }
+]

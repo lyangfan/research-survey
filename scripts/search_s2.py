@@ -152,7 +152,9 @@ def batch(ids):
     return rows
 
 
-def graph(pid, kind, max_n=1000):
+def graph(pid, kind, max_n=1000, counts=None):
+    if counts is None:
+        counts = {}
     key = "citedPaper" if kind == "references" else "citingPaper"
     rows, off = [], 0
     while off < max_n:
@@ -161,9 +163,17 @@ def graph(pid, kind, max_n=1000):
             d = _call(get_json, f"{BASE}/paper/{pid}/{kind}",
                       params={"fields": FIELDS, "limit": min(1000, max_n - off), "offset": off})
         except Degraded:
+            counts["incomplete"] = True
             break
-        rows += [norm(x.get(key), "s2-" + kind) for x in d.get("data", []) if x.get(key)]
-        if "next" not in d:
+        page = d.get("data") or []
+        rows += [norm(x[key], "s2-" + kind) for x in page if x.get(key)]
+        counts["hits"] = d.get("total")
+        if d.get("next") is None:
+            if counts["hits"] is None:
+                counts["hits"] = off + len(page)
+            break
+        if d["next"] <= off or d["next"] >= max_n:
+            counts["incomplete"] = True
             break
         off = d["next"]
     for r in rows:

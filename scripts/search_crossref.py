@@ -28,6 +28,8 @@ Examples
 import argparse
 import os
 import sys
+import html
+import re
 import urllib.error
 import urllib.parse
 
@@ -66,16 +68,26 @@ def _rel(m, key):
             if x.get("id-type") == "doi" and norm_doi(x.get("id"))]
 
 
+def plain_abstract(value):
+    """Keep text and inline formulas from Crossref JATS, without rendering publisher markup."""
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"</?(?:[\w.-]+:)?(?:p|title|sec|br|list-item)\b[^>]*>", " ", value, flags=re.I)
+    value = re.sub(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>", "", value)
+    return " ".join(html.unescape(value).split())
+
+
 def norm(m):
     doi = (m.get("DOI") or "").lower()
     pre_of, has_pre = _rel(m, "is-preprint-of"), _rel(m, "has-preprint")
     is_pre = m.get("subtype") == "preprint" or is_preprint_doi(doi)
     inst = [i.get("name") for i in (m.get("institution") or []) if i.get("name")]
     r = dict(
-        source="crossref", title=(m.get("title") or [""])[0],
+        source="crossref", title=(m.get("title") or [""])[0], abstract=plain_abstract(m.get("abstract")),
         authors=[(" ".join(filter(None, [a.get("given"), a.get("family")])) or a.get("name", "")) for a in m.get("author") or []],
         date=_date(m), date_online=_dp(m, "published-online") or _dp(m, "posted"), date_print=_dp(m, "published-print"),
         venue=(m.get("container-title") or [""])[0] or (inst[0] if is_pre and inst else ""), type=m.get("type"),
+        review_alerts=[{"type": x.get("type"), "doi": x.get("DOI")} for x in m.get("update-to") or []],
         publisher=m.get("publisher"), doi=doi, url=m.get("URL"),
         volume=m.get("volume", ""), issue=m.get("issue", ""), pages=m.get("page", ""),
         relation=list((m.get("relation") or {}).keys()),  # e.g. is-preprint-of / has-preprint
@@ -93,10 +105,15 @@ def by_doi(doi):
     return [norm(get_json(f"{BASE}/works/{urllib.parse.quote(doi)}", params=_p({}), backoff=5)["message"])]
 
 
-def by_title(t, rows=5, d_from=None):
-    params = {"query.bibliographic": t, "rows": rows}
+def by_title(t, rows=5, d_from=None, field="bibliographic", work_type=None):
+    params = {"query."+field: t, "rows": rows}
+    filters = []
     if d_from:
-        params["filter"] = f"from-pub-date:{d_from}"
+        filters.append(f"from-pub-date:{d_from}")
+    if work_type:
+        filters.append("type:"+work_type)
+    if filters:
+        params["filter"] = ",".join(filters)
     d = get_json(BASE + "/works", params=_p(params), backoff=5)
     TOTAL[0] = d["message"].get("total-results")
     return [norm(m) for m in d["message"]["items"]]
@@ -107,6 +124,8 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["doi", "title"])
     ap.add_argument("query", nargs="+", help="doi: one or more DOIs; title: the title / query text (quote it)")
     ap.add_argument("--rows", type=int, default=5)
+    ap.add_argument("--field", choices=["title","bibliographic"], default="bibliographic")
+    ap.add_argument("--work-type", choices=["journal-article","proceedings-article","posted-content","book-chapter"])
     ap.add_argument("--from", dest="d_from", help="YYYY-MM-DD; optional; no date filter unless given (pass only when the user asked for a time range)")
     ap.add_argument("--log", help="title mode: search log TSV (default $SURVEY_QUERY_LOG)")
     ap.add_argument("--lookup-log", help="doi mode: lookup log TSV (default $SURVEY_LOOKUP_LOG or verify_lookups.tsv)")
@@ -132,10 +151,10 @@ if __name__ == "__main__":
     else:
         q = " ".join(a.query)
         try:
-            res = by_title(q, a.rows, a.d_from)
+            res = by_title(q, a.rows, a.d_from, a.field, a.work_type)
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
             failed = f"{type(e).__name__}: {e}"
-        log_query(a.log, "crossref-title", q, TOTAL[0], len(res), a.out, rows=a.rows, date=a.d_from or "",
+        log_query(a.log, "crossref-title", q, TOTAL[0], len(res), a.out, rows=a.rows, date=a.d_from or "", field=a.field, work_type=a.work_type or "",
                   degraded="yes" if failed else "")
     write_jsonl(a.out, res)
     if failed:
